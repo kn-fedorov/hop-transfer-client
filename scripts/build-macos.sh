@@ -15,11 +15,11 @@ CARGO_FLAGS=()
 RUST_OUT="$ROOT/target/$CONFIG"
 
 echo "==> Building Rust core ($CONFIG)"
-cargo build "${CARGO_FLAGS[@]}" -p hop-core --manifest-path "$ROOT/Cargo.toml"
+cargo build ${CARGO_FLAGS[@]+"${CARGO_FLAGS[@]}"} -p hop-core --manifest-path "$ROOT/Cargo.toml"
 
 echo "==> Generating Swift bindings"
 GEN="$(mktemp -d)"
-cargo run -q "${CARGO_FLAGS[@]}" -p uniffi-bindgen --manifest-path "$ROOT/Cargo.toml" -- \
+cargo run -q ${CARGO_FLAGS[@]+"${CARGO_FLAGS[@]}"} -p uniffi-bindgen --manifest-path "$ROOT/Cargo.toml" -- \
     generate --library "$RUST_OUT/libhop_core.dylib" --language swift --out-dir "$GEN"
 cp "$GEN/hop_core.swift" "$APPLE/Sources/Hop/Generated/hop_core.swift"
 cp "$GEN/hop_coreFFI.h" "$APPLE/Sources/hop_coreFFI/include/hop_coreFFI.h"
