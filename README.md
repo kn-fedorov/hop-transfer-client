@@ -6,6 +6,10 @@
 
 <p align="center">Free, open-source file transfer for Mac over SFTP, FTP, WebDAV and S3.</p>
 
+<p align="center">
+  <a href="https://github.com/kn-fedorov/hop-transfer-client/releases/latest"><img src="https://img.shields.io/github/v/release/kn-fedorov/hop-transfer-client?label=release" alt="Latest release"></a>
+</p>
+
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/screens/main-dark.png">
   <img src="docs/screens/main-light.png" alt="Hop's main window: files on this Mac on the left, files on the server on the right">
@@ -32,6 +36,9 @@ shasum -a 256 ~/Downloads/Hop-*-arm64.zip
 
 The notes also list the app's own checksum, which Hop shows in Hop > About Hop. Rather build
 it yourself? [That takes one command](#build).
+
+Older versions are on the [releases page](https://github.com/kn-fedorov/hop-transfer-client/releases),
+and [CHANGELOG.md](CHANGELOG.md) says what changed in each.
 
 ## What you get
 
