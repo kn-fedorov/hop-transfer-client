@@ -24,7 +24,19 @@ HOP_HOME="$(mktemp -d)" build/Hop.app/Contents/MacOS/Hop
 
 [docs/internals.md](docs/internals.md) explains how the code is laid out and why.
 
+## Branches
+
+- `main` always builds and passes its tests. Every release comes from it.
+- Work happens on short-lived branches cut from `main`, named after what they do:
+  `feature/…`, `fix/…` or `docs/…`.
+- A branch gets back into `main` through a pull request with passing tests, as one squashed
+  commit, and is then deleted.
+
+There is no separate develop or release branch.
+
 ## Before you open a pull request
+
+- Add a line under Unreleased in [CHANGELOG.md](CHANGELOG.md) if people will notice the change.
 
 - Run `scripts/test.sh engine`, and `scripts/test.sh app` if you touched the Mac app.
   `scripts/test.sh servers` is worth running for protocol or transfer changes.
@@ -64,6 +76,26 @@ scripts/test-wifi.sh       # turns this Mac's Wi-Fi off twice during real transf
 
 A real sleep of the Mac, successful FTPS and HTTPS connections, the real Keychain and clicking through the app are not tested automatically.
 `HOP_SNAPSHOTS=<folder> scripts/test-app.sh` saves a picture of every screen.
+
+## Releases
+
+The version lives in one place, `Cargo.toml`. The app, the changelog, the tag and the GitHub
+release all carry the same number, and the release build stops if they don't match. While Hop
+is below 1.0, new features raise the middle number and fixes raise the last one.
+
+1. In a pull request, set the new version in `Cargo.toml`, run `cargo update --workspace`, and
+   move the Unreleased notes in `CHANGELOG.md` under a heading such as `## 0.2.0`.
+2. Once it is merged, tag that commit on `main`:
+
+   ```bash
+   git switch main && git pull && git tag v0.2.0 && git push origin v0.2.0
+   ```
+
+3. GitHub builds the app and makes a draft release with the zip and its SHA-256 checksums.
+   Download it, check that it opens, then publish the draft.
+
+A published version never changes. If something is wrong with it, fix it in the next one.
+`scripts/package.sh` makes the same zip on your own Mac, in `dist/`.
 
 ## License
 

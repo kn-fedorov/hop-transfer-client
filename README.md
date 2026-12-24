@@ -14,8 +14,24 @@
 Hop shows your Mac on one side and your server on the other, and moves files between them.
 The app is SwiftUI, and the engine underneath is Rust.
 
-It is at version 0.1, so expect some rough edges. There is no ready-made download yet, but
-[building it](#build) takes one command.
+It is at version 0.1, so expect some rough edges.
+
+## Download
+
+Get the zip from the [latest release](https://github.com/kn-fedorov/hop-transfer-client/releases/latest),
+unzip it and move Hop to Applications. You need a Mac with Apple silicon and macOS 14.4 or later.
+
+Hop isn't notarized by Apple yet, so macOS blocks the first launch. Try to open it once, then
+go to System Settings > Privacy & Security and click Open Anyway.
+
+To check the download first, compare this with the SHA-256 in the release notes:
+
+```bash
+shasum -a 256 ~/Downloads/Hop-*-arm64.zip
+```
+
+The notes also list the app's own checksum, which Hop shows in Hop > About Hop. Rather build
+it yourself? [That takes one command](#build).
 
 ## What you get
 

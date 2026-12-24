@@ -3,3 +3,4 @@ target/
 apple/.build/
 build/
 apple/lib/
+dist/
