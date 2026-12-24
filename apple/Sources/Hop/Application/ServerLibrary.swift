@@ -24,6 +24,7 @@ final class ServerLibrary {
 
     struct FolderRename: Equatable {
         let from: String
+        /// Empty when the folder was deleted.
         let to: String
     }
 
@@ -117,7 +118,10 @@ final class ServerLibrary {
         var data = sidebar
         data.folders.append(n)
         data.rootOrder = rootItems + [.folder(n)]
-        return update(nil, data)
+        let result = update(nil, data)
+        // A folder may come back under a deleted name, and be deleted again.
+        if result == .saved { lastRename = nil }
+        return result
     }
 
     @discardableResult
@@ -145,6 +149,21 @@ final class ServerLibrary {
         data.rootOrder = rootItems.map { $0 == .folder(old) ? .folder(new) : $0 }
         let result = update(updated == sites ? nil : updated, data)
         if result == .saved { lastRename = FolderRename(from: old, to: new) }
+        return result
+    }
+
+    /// Removes only the folder. Its servers stay, in the folder's place in the list.
+    func deleteFolder(_ name: String) -> SaveResult {
+        let roots = rootItems
+        guard roots.contains(.folder(name)) else { return .failed("This folder no longer exists.") }
+        let members = sites(in: name).map { ServerItem.server($0.id) }
+        var updated = sites
+        for index in updated.indices where updated[index].folder == name { updated[index].folder = "" }
+        var data = sidebar
+        data.folders.removeAll { $0 == name }
+        data.rootOrder = roots.flatMap { $0 == .folder(name) ? members : [$0] }
+        let result = update(members.isEmpty ? nil : updated, data)
+        if result == .saved { lastRename = FolderRename(from: name, to: "") }
         return result
     }
 

@@ -78,6 +78,28 @@ struct ServerLibraryTests {
         #expect(reopened.sites(in: "Clients").map(\.id) == ["B"])
     }
 
+    @Test func deletingAFolderKeepsItsServersInItsPlace() {
+        let t = TestApp(sites: [server("a"), server("b", folder: "Work"), server("c", folder: "Work"), server("d")])
+        let lib = t.app.servers
+        t.secrets.kept["b"] = "pw"
+        lib.addFolder("Empty")
+        #expect(lib.togglePin("b") == .saved)
+        #expect(lib.place(.folder("Work"), relativeTo: .server("a"), at: .after) == .saved)
+
+        t.store.sidebarError = .Local(message: "disk full")
+        #expect(lib.deleteFolder("Work") == .failed("disk full"))
+        #expect(lib.sites(in: "Work").map(\.id) == ["b", "c"] && t.store.saved == lib.sites)
+        t.store.sidebarError = nil
+
+        #expect(lib.deleteFolder("Work") == .saved)
+        #expect(lib.lastRename == ServerLibrary.FolderRename(from: "Work", to: ""), "an open form forgets the folder too")
+        #expect(lib.deleteFolder("Empty") == .saved)
+        #expect(lib.deleteFolder("Empty") != .saved)
+        let reopened = ServerLibrary(store: t.store, secrets: t.secrets)
+        #expect(reopened.rootItems == ["a", "b", "c", "d"].map(ServerItem.server) && reopened.folders.isEmpty)
+        #expect(reopened.pins == ["b"] && t.secrets.kept["b"] == "pw")
+    }
+
     @Test func renameRejectsCollisionsAndRollsBackFailedWrites() {
         let site = server("Studio", folder: "Work")
         let t = TestApp(sites: [site]), lib = t.app.servers

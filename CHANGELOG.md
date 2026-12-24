@@ -5,6 +5,8 @@ with the same number. New entries go under Unreleased.
 
 ## Unreleased
 
+- Delete a server folder from its … menu in the sidebar. The servers in it stay in the list
+
 ## 0.1.0
 
 The first public version.

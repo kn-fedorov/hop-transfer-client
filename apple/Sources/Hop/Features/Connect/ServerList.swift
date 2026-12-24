@@ -110,6 +110,7 @@ struct ServerList<Row: View>: View {
     @State var destination: SidebarDrop?
     @State private var moveError: String?
     @State private var renaming: FolderName?
+    @State private var deleting: FolderName?
 
     private struct FolderName: Identifiable {
         let name: String
@@ -137,8 +138,11 @@ struct ServerList<Row: View>: View {
                 try library.renameFolder(folder.name, to: name).check()
             }
         }
+        .sheet(item: $deleting) { folder in
+            DeleteFolderSheet(name: folder.name, servers: library.sites(in: folder.name).count) { delete(folder.name) }
+        }
         .onChange(of: library.lastRename) { _, change in
-            if let change, collapsed.remove(change.from) != nil { collapsed.insert(change.to) }
+            if let change, collapsed.remove(change.from) != nil, !change.to.isEmpty { collapsed.insert(change.to) }
         }
         .alert("Couldn’t update sidebar", isPresented: Binding(get: { moveError != nil }, set: { if !$0 { moveError = nil } })) {
             Button("OK") { moveError = nil }
@@ -190,6 +194,16 @@ struct ServerList<Row: View>: View {
         Button("Rename Folder…") { renaming = FolderName(name: folder) }
         Divider()
         Button("Add Server to Folder…") { addServer(folder) }
+        Divider()
+        if library.sites(in: folder).isEmpty {
+            Button("Delete Folder", role: .destructive) { delete(folder) }
+        } else {
+            Button("Delete Folder…", role: .destructive) { deleting = FolderName(name: folder) }
+        }
+    }
+
+    private func delete(_ folder: String) {
+        if case .failed(let message) = library.deleteFolder(folder) { moveError = message }
     }
 
     @ViewBuilder
@@ -241,6 +255,24 @@ struct ServerList<Row: View>: View {
             } else {
                 ForEach(members) { serverRow($0) }
             }
+        }
+    }
+}
+
+/// Asks before deleting a folder that has servers in it. The servers stay.
+struct DeleteFolderSheet: View {
+    @Environment(\.dismiss) private var dismiss
+    let name: String
+    let servers: Int
+    let commit: () -> Void
+
+    var body: some View {
+        HopAlert(tone: .info, symbol: "folder.badge.minus", title: "Delete “\(name)”?",
+                 message: servers == 1 ? "The server in this folder stays in your list."
+                                       : "The \(servers) servers in this folder stay in your list.") {
+            Button("Cancel") { dismiss() }.buttonStyle(.bordered).keyboardShortcut(.cancelAction)
+            Button("Delete folder") { dismiss(); commit() }
+                .buttonStyle(.borderedProminent).keyboardShortcut(.defaultAction)
         }
     }
 }
