@@ -1,0 +1,37 @@
+name: Bug report
+description: Something doesn't work as it should
+labels: [bug]
+body:
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened?
+      description: What you did, what you expected, and what you got instead.
+    validations:
+      required: true
+  - type: dropdown
+    id: protocol
+    attributes:
+      label: Kind of server
+      options: [SFTP, FTP or FTPS, WebDAV, S3, Not about a server]
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Hop version and commit
+      description: Both are in Hop > About Hop.
+    validations:
+      required: true
+  - type: input
+    id: macos
+    attributes:
+      label: macOS version
+    validations:
+      required: true
+  - type: textarea
+    id: log
+    attributes:
+      label: Connection log
+      description: Server > Show Connection Log. It has no passwords, but it can name your servers and files, so remove those first.
+      render: text

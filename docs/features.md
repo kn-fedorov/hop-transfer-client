@@ -1,0 +1,81 @@
+# What Hop does
+
+- **SFTP** (pure Rust SSH via `russh`, with Hop's own pipelined SFTP v3 client)
+  - password, keyboard-interactive, private key (with passphrase), ssh-agent
+  - host keys checked against Hop's `known_hosts` and `~/.ssh/known_hosts`;
+    new keys need your OK; a **changed key is refused** with no override prompt
+- **FTP / FTPS** (explicit and implicit TLS) via `suppaftp` + `rustls`
+  - certificates verified by the macOS trust store, post-quantum key exchange
+- **WebDAV** over HTTPS (or plain HTTP with a warning), Basic auth, redirects
+  never followed so the password can't leak to another host
+- **Amazon S3** and S3-compatible storage (AWS Signature V4, multipart uploads
+  from 32 MiB, any endpoint and region)
+- Pause, resume and retry for transfers. After a lost connection a transfer
+  carries on by itself, partway through a large file if need be, and starts that
+  file over if it changed in the meantime. WebDAV uploads restart the current
+  file, because WebDAV has no standard way to send part of one
+- Lost connections are noticed and reconnected automatically. Without a network,
+  or after the Mac slept, transfers wait and go on as soon as it is back
+- Faults stay small: a busy server is tried again, a silent one is given up on, a
+  file that can't be copied doesn't stop the rest of its folder (the failure says
+  how many), and a sync deletes nothing unless every copy made it
+- Many small files are fast: one SFTP, WebDAV or S3 connection carries up to 16
+  files at once, FTP uses up to four connections, and large S3 uploads send six
+  parts at a time. Paused and speed-limited transfers hold no threads
+- A connection log (Server > Show Connection Log) kept in memory only,
+  never with passwords or file contents
+- Security: there is no "accept any certificate" switch
+  - downloads get the macOS quarantine mark, so Gatekeeper checks programs
+  - FTP data only comes from the server itself, whatever address it names
+  - listings have size limits, so a hostile server can't fill the memory
+  - Hop's own files and copies of opened files are readable only by you
+  - plain FTP is allowed but flagged as unencrypted in the UI
+- Tabs, each with two panes (this Mac on the left, the server on the right):
+  browse, sort, filter, show hidden files, new folder, rename, batch rename
+  (replace text, add text, number), delete (local deletes go to the Trash;
+  server deletes ask first unless you turn that off)
+- A side panel with transfers in progress and recent ones, or details of the
+  selection (kind, where, size, date, tags and permissions, which you can change with
+  checkboxes or as a number such as 644)
+- Quick locations above a pane that shows this Mac: your user folder, Downloads and Desktop
+- Transfers: upload and download files or whole folders, by drag and drop or the
+  toolbar; several run at once (each on its own connection or more), with progress,
+  speed and stop. Downloads are written to a hidden `.hoppart` file and only
+  moved into place when complete
+- Drag files between the two sides, onto a folder in either list, and to and from
+  Finder. Within this Mac a drag moves files (hold ⌥ to copy) and never replaces any
+- A Transfers window (⌥⌘L) with totals, speed, time left and Active /
+  Finished / Failed lists
+- Click a saved or pinned server to open it or switch to its tab. ⌘-click
+  opens another session. Right-click to edit the saved connection.
+- Drag tabs to reorder, double-click to rename, and hover to see both paths.
+  Use ⌘1–9 to switch, ⌘W to close and ⌘E to disconnect without closing.
+  Transfers continue independently when you close a tab.
+- In Settings → General, enable Restore tabs on launch to reopen the main
+  window’s tab order, names and folders after unlocking. Previously connected
+  saved servers reconnect when credentials are available. Other saved servers
+  wait for Reconnect. Unsaved connections are excluded.
+- In Connect (⌘K), choose a folder under Save in, then use Save Server or
+  Save Changes (⌘S) to save without connecting. Untick "Save when connecting"
+  to connect without saving.
+- Hover over Servers and use + to create a server or folder. Click the heading
+  to collapse or expand the list. Use the … menu on a folder to rename it
+  or add a server. Each server shows its protocol. Hover over a server
+  to pin or unpin it without changing its folder.
+- Drag rows in either sidebar to reorder servers or entire folders. A line
+  shows the insertion point. Drop a server on the middle of a folder to put
+  it inside. Drag it to the edge of a folder heading to move it back out.
+  Pinned shortcuts keep their own order. Hop saves both orders automatically.
+- Keyboard first: ⌘U upload, ⌘D download, ⌘I info, ⌘⌫ delete, ⌘T new tab,
+  ⌘[ / ⌘] / ⌘↑ to navigate, ⇧⌘G to type a path, ⇧⌘N new folder, ⌘F filter,
+  ⌘E disconnect, ⌘R refresh
+- Settings: appearance, hidden files, delete confirmation, what double-click
+  does, transfers at once, notifications, export and import of servers
+- Asks before quitting while transfers are running
+- Checks for Full Disk Access when it opens, and offers to open System Settings if it is
+  missing. Settings → Advanced → Reset warnings brings the question back
+- A passcode (Settings > Passcode, off at first): Hop then locks when it opens, after
+  the Mac went unused for a while, and with ⌘L. While locked, every window shows only
+  the lock, transfers go on, and notifications name no files or servers
+- Saved sites in `~/Library/Application Support/Hop/sites.json` (no secrets);
+  passwords and passphrases in the macOS Keychain

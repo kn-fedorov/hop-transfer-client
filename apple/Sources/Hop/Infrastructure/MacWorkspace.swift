@@ -1,0 +1,175 @@
+import AppKit
+import Quartz
+@preconcurrency import UserNotifications
+
+/// Finder, the other apps on this Mac and the clipboard.
+struct MacWorkspace: Workspace {
+    func apps(for path: String) -> [AppChoice] {
+        let url = URL(fileURLWithPath: path)
+        let preferred = NSWorkspace.shared.urlForApplication(toOpen: url)
+        return NSWorkspace.shared.urlsForApplications(toOpen: url).prefix(12).map {
+            AppChoice(url: $0, name: FileManager.default.displayName(atPath: $0.path), isDefault: $0 == preferred)
+        }
+    }
+
+    func trustedKeysFile() -> String? {
+        let path = SupportFolder.url.appendingPathComponent("known_hosts").path
+        return FileManager.default.fileExists(atPath: path) ? path : nil
+    }
+
+    func open(_ path: String) {
+        NSWorkspace.shared.open(URL(fileURLWithPath: path))
+    }
+
+    func open(_ path: String, with app: URL) {
+        NSWorkspace.shared.open([URL(fileURLWithPath: path)], withApplicationAt: app, configuration: NSWorkspace.OpenConfiguration())
+    }
+
+    func reveal(_ paths: [String]) {
+        NSWorkspace.shared.activateFileViewerSelecting(paths.map { URL(fileURLWithPath: $0) })
+    }
+
+    func preview(_ paths: [String]) {
+        QuickLook.show(paths.map { URL(fileURLWithPath: $0) })
+    }
+
+    func trash(_ paths: [String]) throws {
+        for p in paths { try FileManager.default.trashItem(at: URL(fileURLWithPath: p), resultingItemURL: nil) }
+    }
+
+    /// Off the main thread: another disk can be slow.
+    func place(_ paths: [String], in folder: String, moving: Bool) async throws {
+        try await Task.detached {
+            let into = URL(fileURLWithPath: folder)
+            let pairs = paths.map { (URL(fileURLWithPath: $0), into.appendingPathComponent(FilePath.leaf(of: $0))) }
+            let destination = into.standardizedFileURL.resolvingSymlinksInPath().path
+            for (source, _) in pairs {
+                let path = source.standardizedFileURL.resolvingSymlinksInPath().path
+                if destination == path || destination.hasPrefix(path.hasSuffix("/") ? path : path + "/") {
+                    throw HopError.Local(message: "Choose a destination outside the source folder.")
+                }
+            }
+            // Looked at first, so a clash stops it before anything has moved.
+            if let taken = pairs.first(where: { (try? $0.1.checkResourceIsReachable()) == true }) {
+                throw HopError.Local(message: "“\(taken.1.lastPathComponent)” is already in “\(into.lastPathComponent)”.")
+            }
+            for (from, to) in pairs {
+                if moving { try FileManager.default.moveItem(at: from, to: to) } else { try FileManager.default.copyItem(at: from, to: to) }
+            }
+        }.value
+    }
+
+    func move(_ path: String, to target: String) async throws {
+        try await Task.detached { try FileManager.default.moveItem(atPath: path, toPath: target) }.value
+    }
+
+    /// macOS has no call for this and no question of its own, so Hop opens a file that only Full Disk
+    /// Access opens, and closes it unread. Trying also puts Hop in the list in System Settings.
+    func hasFolderAccess() async -> Bool? {
+        await Task.detached {
+            Self.access(to: [NSHomeDirectory() + Self.privacyList, Self.privacyList]) { path in
+                let file = Darwin.open(path, O_RDONLY | O_CLOEXEC)
+                guard file >= 0 else { return errno }
+                close(file)
+                return 0
+            }
+        }.value
+    }
+
+    nonisolated private static let privacyList = "/Library/Application Support/com.apple.TCC/TCC.db"
+
+    /// `opening` returns 0 for a file that opened, or why it didn't.
+    nonisolated static func access(to files: [String], opening: (String) -> Int32) -> Bool? {
+        for file in files {
+            switch opening(file) {
+            case 0: return true
+            case EPERM: return false
+            default: continue // not there, or closed for another reason
+            }
+        }
+        return nil
+    }
+
+    func openFolderAccess() {
+        if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_AllFiles") { NSWorkspace.shared.open(url) }
+    }
+
+    func closePanels() {
+        // An open panel is a kind of save panel.
+        for case let panel as NSSavePanel in NSApp.windows { panel.cancel(nil) }
+        QuickLook.hide()
+    }
+
+    func copy(_ text: String) {
+        NSPasteboard.general.clearContents()
+        NSPasteboard.general.setString(text, forType: .string)
+    }
+
+    func makeOpeningFolder() -> String {
+        let dir = Self.opened.appendingPathComponent(UUID().uuidString)
+        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
+        return dir.path
+    }
+
+    func discardCopy(_ path: String) { try? FileManager.default.removeItem(atPath: path) }
+
+    nonisolated private static let opened = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0].appendingPathComponent("Hop/Opened")
+
+    /// Deletes copies of server files opened more than a week ago.
+    static func clearOldOpenedFiles(in folder: URL = opened, now: Date = Date()) {
+        let copies = try? FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: [.contentModificationDateKey])
+        for copy in copies ?? [] {
+            // Only folders Hop made, and none with something in it that was saved since.
+            guard UUID(uuidString: copy.lastPathComponent) != nil else { continue }
+            let inside = (try? FileManager.default.contentsOfDirectory(at: copy, includingPropertiesForKeys: nil)) ?? []
+            let used = ([copy] + inside).compactMap { try? FileManager.default.attributesOfItem(atPath: $0.path) }
+                .flatMap { [$0[.modificationDate], $0[.creationDate]].compactMap { $0 as? Date } }.max()
+            if let used, now.timeIntervalSince(used) > 7 * 24 * 3600 { try? FileManager.default.removeItem(at: copy) }
+        }
+    }
+}
+
+/// System notifications, only when Hop isn't the front app and the user wants them.
+struct SystemNotifier: Notifier {
+    let preferences: Preferences
+
+    func notify(_ title: String, _ body: String) {
+        guard !NSApp.isActive, preferences.notifyWhenDone else { return }
+        let center = UNUserNotificationCenter.current()
+        center.requestAuthorization(options: [.alert, .sound]) { granted, _ in
+            guard granted else { return }
+            let content = UNMutableNotificationContent()
+            content.title = title
+            content.body = body
+            center.add(UNNotificationRequest(identifier: UUID().uuidString, content: content, trigger: nil))
+        }
+    }
+}
+
+/// Shows files in the system Quick Look panel.
+@MainActor
+final class QuickLook: NSObject, QLPreviewPanelDataSource {
+    static let shared = QuickLook()
+    private var urls: [URL] = []
+
+    static func show(_ urls: [URL]) {
+        shared.urls = urls
+        guard let panel = QLPreviewPanel.shared() else { return }
+        panel.dataSource = shared
+        panel.reloadData()
+        panel.makeKeyAndOrderFront(nil)
+    }
+
+    static func hide() {
+        shared.urls = []
+        if QLPreviewPanel.sharedPreviewPanelExists() { QLPreviewPanel.shared()?.orderOut(nil) }
+    }
+
+    nonisolated func numberOfPreviewItems(in panel: QLPreviewPanel!) -> Int {
+        MainActor.assumeIsolated { urls.count }
+    }
+
+    nonisolated func previewPanel(_ panel: QLPreviewPanel!, previewItemAt index: Int) -> (any QLPreviewItem)! {
+        MainActor.assumeIsolated { urls[index] as NSURL }
+    }
+}

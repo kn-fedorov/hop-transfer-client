@@ -1,0 +1,47 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+    <key>CFBundleName</key><string>Hop</string>
+    <key>CFBundleDisplayName</key><string>Hop</string>
+    <key>CFBundleIdentifier</key><string>app.hop.Hop</string>
+    <key>CFBundleIconFile</key><string>AppIcon</string>
+    <key>CFBundleExecutable</key><string>Hop</string>
+    <key>CFBundlePackageType</key><string>APPL</string>
+    <key>CFBundleShortVersionString</key><string>0.1.0</string>
+    <key>CFBundleVersion</key><string>1</string>
+    <key>LSMinimumSystemVersion</key><string>14.4</string>
+    <key>LSApplicationCategoryType</key><string>public.app-category.developer-tools</string>
+    <key>NSDesktopFolderUsageDescription</key><string>Hop shows the files on your desktop, so you can transfer them.</string>
+    <key>NSDocumentsFolderUsageDescription</key><string>Hop shows the files in your Documents folder, so you can transfer them.</string>
+    <key>NSDownloadsFolderUsageDescription</key><string>Hop shows the files in your Downloads folder, and saves files there.</string>
+    <key>NSRemovableVolumesUsageDescription</key><string>Hop shows the files on this disk, so you can transfer them.</string>
+    <key>NSNetworkVolumesUsageDescription</key><string>Hop shows the files on this disk, so you can transfer them.</string>
+    <key>UTExportedTypeDeclarations</key>
+    <array>
+        <dict>
+            <key>UTTypeIdentifier</key><string>app.hop.saved-server</string>
+            <key>UTTypeDescription</key><string>Hop Saved Server</string>
+            <key>UTTypeConformsTo</key><array><string>public.data</string></array>
+        </dict>
+        <dict>
+            <key>UTTypeIdentifier</key><string>app.hop.server-folder</string>
+            <key>UTTypeDescription</key><string>Hop Server Folder</string>
+            <key>UTTypeConformsTo</key><array><string>public.data</string></array>
+        </dict>
+        <dict>
+            <key>UTTypeIdentifier</key><string>app.hop.pinned-server</string>
+            <key>UTTypeDescription</key><string>Hop Pinned Server</string>
+            <key>UTTypeConformsTo</key><array><string>public.data</string></array>
+        </dict>
+        <dict>
+            <key>UTTypeIdentifier</key><string>app.hop.workspace-tab</string>
+            <key>UTTypeDescription</key><string>Hop Workspace Tab</string>
+            <key>UTTypeConformsTo</key><array><string>public.data</string></array>
+        </dict>
+    </array>
+    <key>HopSourceURL</key><string>https://github.com/kn-fedorov/hop-transfer-client</string>
+    <key>NSHighResolutionCapable</key><true/>
+    <key>NSHumanReadableCopyright</key><string>Hop</string>
+</dict>
+</plist>

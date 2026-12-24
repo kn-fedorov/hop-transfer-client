@@ -1,0 +1,28 @@
+{
+  "fill-specializations": [
+    {"value":{"solid":"srgb:0.98039,0.92549,0.83922,1.00000"}},
+    {"appearance":"dark","value":{"solid":"srgb:0.04314,0.04314,0.05098,1.00000"}}
+  ],
+  "groups": [
+    {
+      "name":"Kangaroo",
+      "layers":[
+        {"name":"Document","image-name":"Document.svg","fill":{"solid":"srgb:0.95686,0.47843,0.16471,1.00000"},"glass":true},
+        {"name":"Fold","image-name":"Fold.svg","fill":{"solid":"srgb:1.00000,0.95686,0.88235,1.00000"},"glass":true},
+        {
+          "name":"Profile",
+          "image-name":"Profile.svg",
+          "fill-specializations":[
+            {"value":{"solid":"srgb:0.06667,0.06667,0.07843,1.00000"}},
+            {"appearance":"dark","value":{"solid":"srgb:1.00000,1.00000,1.00000,1.00000"}}
+          ],
+          "glass":true
+        },
+        {"name":"Eye","image-name":"Eye.svg","fill":{"solid":"srgb:0.95686,0.47843,0.16471,1.00000"},"glass":true}
+      ],
+      "shadow":{"kind":"neutral","opacity":0.25},
+      "translucency":{"enabled":true,"value":0.5}
+    }
+  ],
+  "supported-platforms":{"squares":"shared"}
+}

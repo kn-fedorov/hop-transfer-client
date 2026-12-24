@@ -1,0 +1,21 @@
+[workspace]
+resolver = "2"
+members = ["crates/hop-core", "crates/hop-cli", "crates/uniffi-bindgen"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2021"
+license = "MIT"
+repository = "https://github.com/kn-fedorov/hop-transfer-client"
+
+[workspace.dependencies]
+hop-core = { path = "crates/hop-core" }
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "fs", "io-util", "sync", "time", "net"] }
+uniffi = { version = "0.31" }
+
+[profile.release]
+opt-level = 3
+lto = "fat"
+codegen-units = 1
+panic = "unwind"   # panics must not cross the FFI boundary as aborts mid-transfer
+strip = "debuginfo"

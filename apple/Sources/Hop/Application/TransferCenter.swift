@@ -1,0 +1,221 @@
+import Foundation
+import Observation
+
+/// The transfer list, and everything the user can do to it.
+@MainActor
+@Observable
+final class TransferCenter {
+    private(set) var all: [TransferUpdate] = []
+    /// Files each running transfer has finished, in order, for the per-file list.
+    private(set) var finishedFiles: [UInt64: [String]] = [:]
+    /// Bumped whenever a transfer finishes, so panes can refresh.
+    private(set) var completed = 0
+    /// Downloads to open once they finish (transfer id to local file). Kept after a failure, for Retry.
+    @ObservationIgnored private var openWhenDone: [UInt64: String] = [:]
+
+    /// Transfers that were removed while they ran; what they still report is ignored.
+    @ObservationIgnored private var removed: Set<UInt64> = []
+    /// Set while Hop is locked: notifications then leave out names, and files wait to be opened.
+    @ObservationIgnored var isPrivate = false { didSet { if !isPrivate { openWaiting() } } }
+    @ObservationIgnored private var waitingToOpen: [String] = []
+    /// Whoever waits for a transfer to end, by its id.
+    @ObservationIgnored private var waiting: [UInt64: CheckedContinuation<Void, Error>] = [:]
+
+    @ObservationIgnored private let queue: TransferQueueProtocol
+    @ObservationIgnored private let toasts: Toasts
+    @ObservationIgnored private let notifier: Notifier
+    @ObservationIgnored private let workspace: Workspace
+
+    init(queue: TransferQueueProtocol, toasts: Toasts, notifier: Notifier, workspace: Workspace) {
+        self.queue = queue
+        self.toasts = toasts
+        self.notifier = notifier
+        self.workspace = workspace
+    }
+
+    // MARK: Queries
+
+    var active: [TransferUpdate] { all.filter { $0.state.isActive } }
+    var finished: [TransferUpdate] { all.filter { !$0.state.isActive } }
+
+    var allPaused: Bool {
+        let active = active
+        return !active.isEmpty && active.allSatisfy { if case .paused = $0.state { true } else { false } }
+    }
+
+    func host(of id: UInt64) -> String { all.first { $0.id == id }?.host ?? "" }
+
+    // MARK: Commands: starting
+
+    func upload(_ paths: [String], to folder: String, on site: Site, secret: String?) {
+        _ = queue.upload(site: site, secret: secret, localPaths: paths, remoteDir: folder)
+    }
+
+    func download(_ entries: [FileEntry], to folder: String, from site: Site, secret: String?) {
+        _ = queue.download(site: site, secret: secret, entries: entries, localDir: folder)
+    }
+
+    /// Downloads a file to a private folder and opens it when it arrives.
+    func open(_ entry: FileEntry, from site: Site, secret: String?) {
+        let folder = workspace.makeOpeningFolder()
+        let ids = queue.download(site: site, secret: secret, entries: [entry], localDir: folder)
+        if let id = ids.first { openWhenDone[id] = folder + "/" + entry.name }
+    }
+
+    /// Downloads an item into a folder and returns when it is there.
+    func fetch(_ entry: FileEntry, to folder: String, from site: Site, secret: String?) async throws {
+        let ids = queue.download(site: site, secret: secret, entries: [entry], localDir: folder)
+        try await waitForTransfer(ids.first)
+    }
+
+    func uploadStaged(_ path: String, to folder: String, on site: Site, secret: String?) async throws {
+        let ids = queue.upload(site: site, secret: secret, localPaths: [path], remoteDir: folder)
+        try await waitForTransfer(ids.first)
+    }
+
+    private func waitForTransfer(_ id: UInt64?) async throws {
+        guard let id else { throw HopError.Local(message: "The transfer could not be queued.") }
+        try await withCheckedThrowingContinuation { waiting[id] = $0 }
+    }
+
+    func sync(_ plan: SyncPlan, on site: Site, secret: String?) {
+        guard !plan.items.isEmpty else { return }
+        _ = queue.sync(site: site, secret: secret, plan: plan, name: "Sync “\(FilePath.leaf(of: plan.localRoot))”")
+    }
+
+    // MARK: Commands: the list
+
+    func cancel(_ transfer: TransferUpdate) { queue.cancel(id: transfer.id) }
+    func cancelAll() { queue.cancelAll() }
+    func pauseAll() { queue.pauseAll() }
+    func networkChanged(online: Bool) { queue.networkChanged(online: online) }
+    func resumeAll() { queue.resumeAll() }
+
+    func togglePause(_ transfer: TransferUpdate) {
+        if case .paused = transfer.state { queue.resume(id: transfer.id) } else { queue.pause(id: transfer.id) }
+    }
+
+    /// Starts a failed or stopped transfer again; its row is replaced by the new one.
+    func retry(_ transfer: TransferUpdate) {
+        guard let newID = queue.retry(id: transfer.id) else { return }
+        if let path = openWhenDone.removeValue(forKey: transfer.id) { openWhenDone[newID] = path }
+        finishedFiles[transfer.id] = nil
+        all.removeAll { $0.id == transfer.id }
+    }
+
+    func retryAllFailed() {
+        for t in all {
+            switch t.state { case .failed, .cancelled: retry(t); default: break }
+        }
+    }
+
+    func remove(_ transfer: TransferUpdate) {
+        guard !transfer.state.isActive else { return }
+        openWhenDone[transfer.id] = nil
+        finishedFiles[transfer.id] = nil
+        queue.forget(id: transfer.id)
+        all.removeAll { $0.id == transfer.id }
+    }
+
+    /// Stops everything and empties the list.
+    func removeAll() {
+        queue.cancelAll()
+        for t in all {
+            // The engine lets go of a running transfer only once it has stopped.
+            if t.state.isActive { removed.insert(t.id) } else { queue.forget(id: t.id) }
+        }
+        openWhenDone = [:]
+        waitingToOpen = []
+        waiting.values.forEach { $0.resume(throwing: CancellationError()) }
+        waiting = [:]
+        finishedFiles = [:]
+        all = []
+    }
+
+    /// Ends everything before Hop quits, leaving no unfinished files here or on servers.
+    func shutDown() async {
+        let queue = queue
+        await Task.detached { queue.shutDown() }.value
+    }
+
+    func clearFinished() {
+        for t in finished {
+            openWhenDone[t.id] = nil
+            finishedFiles[t.id] = nil
+            queue.forget(id: t.id)
+        }
+        all.removeAll { !$0.state.isActive }
+    }
+
+    // MARK: Commands: settings
+
+    func configure(_ preferences: TransferPreferences, rules: [Rule], sites: [Site]) {
+        queue.setOptions(options: preferences.options(rules: rules))
+        for site in sites { queue.setSiteOptions(siteId: site.id, options: preferences.options(rules: rules, siteID: site.id)) }
+        queue.setMaxConcurrent(n: preferences.maxConcurrent)
+    }
+
+    // MARK: Events from the engine
+
+    func apply(_ update: TransferUpdate) {
+        if removed.contains(update.id) {
+            if !update.state.isActive {
+                removed.remove(update.id)
+                queue.forget(id: update.id)
+            }
+            return
+        }
+        if let i = all.firstIndex(where: { $0.id == update.id }) {
+            let previous = all[i].currentFile
+            if !previous.isEmpty, previous != update.currentFile || !update.state.isActive {
+                if finishedFiles[update.id]?.last != previous { finishedFiles[update.id, default: []].append(previous) }
+            }
+            let wasActive = all[i].state.isActive
+            all[i] = update
+            if wasActive && !update.state.isActive {
+                completed += 1
+                tellWaiting(update)
+                finished(update)
+            }
+        } else {
+            all.append(update)
+            if !update.state.isActive { tellWaiting(update) }
+        }
+    }
+
+    private func tellWaiting(_ t: TransferUpdate) {
+        guard let continuation = waiting.removeValue(forKey: t.id) else { return }
+        switch t.state {
+        case .done: continuation.resume()
+        case .failed(let message): continuation.resume(throwing: HopError.Local(message: message))
+        default: continuation.resume(throwing: CancellationError())
+        }
+    }
+
+    private func finished(_ t: TransferUpdate) {
+        let folder = (t.destination as NSString).lastPathComponent
+        let files = t.filesTotal == 1 ? "1 file" : "\(t.filesDone) files"
+        switch t.state {
+        case .done:
+            if let path = openWhenDone.removeValue(forKey: t.id) {
+                if isPrivate { waitingToOpen.append(path) } else { workspace.open(path) }
+                return
+            }
+            let title = t.direction == .upload ? "Upload complete" : "Download complete"
+            let detail = t.direction == .upload ? "\(files) to \(folder) on \(t.host)" : "\(files) to \(folder)"
+            toasts.show(.ok, title, detail)
+            notifier.notify(title, isPrivate ? files : detail)
+        case .failed(let message):
+            toasts.show(.danger, "1 transfer failed", "\(t.name) · \(message)",
+                  action: Toast.Action(title: "Retry") { [weak self] in self?.retry(t) })
+            notifier.notify("Transfer failed", isPrivate ? "Unlock Hop to see why." : "\(t.name): \(message)")
+        default:
+            break
+        }
+    }
+
+    private func openWaiting() {
+        waitingToOpen.forEach(workspace.open)
+        waitingToOpen = []
+    }
+}

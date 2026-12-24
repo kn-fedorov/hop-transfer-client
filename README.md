@@ -1,0 +1,84 @@
+<p align="center">
+  <img src="apple/Support/Hop/Light.png" width="128" alt="Hop's icon, a leaping kangaroo carrying a document">
+</p>
+
+<h1 align="center">Hop</h1>
+
+<p align="center">Free, open-source file transfer for Mac over SFTP, FTP, WebDAV and S3.</p>
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/screens/main-dark.png">
+  <img src="docs/screens/main-light.png" alt="Hop's main window: files on this Mac on the left, files on the server on the right">
+</picture>
+
+Hop shows your Mac on one side and your server on the other, and moves files between them.
+The app is SwiftUI, and the engine underneath is Rust.
+
+It is at version 0.1, so expect some rough edges. There is no ready-made download yet, but
+[building it](#build) takes one command.
+
+## What you get
+
+- SFTP, FTP and FTPS, WebDAV, Amazon S3 and S3-compatible storage
+- Tabs with two panes, and drag and drop between them and Finder
+- Transfers you can pause, resume and retry, which carry on by themselves after a lost
+  connection or a sleeping Mac
+- Many files at once, so folders full of small ones don't crawl
+- Passwords in the macOS Keychain, and an optional passcode with Touch ID
+- Host keys and certificates that are really checked. A changed host key is refused
+- A `hop` command line client on the same engine
+
+The [full feature list](docs/features.md) has the details, and there are
+[more pictures](docs/screens).
+
+## Build
+
+Needs a Mac with Apple silicon, Rust (rustup) and the Xcode command line tools (macOS 14.4+).
+
+```bash
+scripts/build-macos.sh            # release build -> build/Hop.app
+scripts/build-macos.sh debug      # faster debug build
+open build/Hop.app
+```
+
+The app is a single self-contained binary (the Rust engine is linked
+statically) and is signed ad hoc. To distribute it, sign with a Developer ID
+identity: `HOP_SIGN_IDENTITY="Developer ID Application: …" scripts/build-macos.sh`,
+then notarize.
+
+## Command line
+
+```bash
+cargo build --release -p hop-cli
+HOP_PASSWORD=… target/release/hop ls  sftp://user@host/path
+HOP_KEY=~/.ssh/id_ed25519 target/release/hop get sftp://user@host/dir ./local
+target/release/hop put ./site ftps://user@host/var/www
+HOP_PASSWORD=… target/release/hop ls  davs://user@host/remote.php/dav
+HOP_PASSWORD=<secret key> HOP_REGION=eu-west-1 target/release/hop ls s3://ACCESSKEY@/bucket
+```
+
+`HOP_HOME=/some/dir` points the engine at a different settings folder
+(handy for tests).
+
+## Next
+
+- Google Drive, Dropbox and other cloud storage
+- Edit a remote file in place
+- Universal (arm64 + x86_64) build, notarized releases
+- Windows and Linux front ends on the same engine
+
+## Contributing
+
+Bug reports, ideas and pull requests are welcome. [CONTRIBUTING.md](CONTRIBUTING.md) covers
+setup and tests, and [docs/internals.md](docs/internals.md) explains the code. Found a
+security problem? Please [report it privately](SECURITY.md).
+
+## Support
+
+Hop is free, and nothing is locked behind paying. If it saves you some time and you feel
+like buying me a coffee, you can [sponsor it on GitHub](https://github.com/sponsors/kn-fedorov).
+If not, no worries. A star or a good bug report helps too.
+
+## License
+
+[MIT](LICENSE)

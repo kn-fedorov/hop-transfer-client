@@ -1,0 +1,118 @@
+# How Hop works inside
+
+## Layout
+
+```
+crates/hop-core        the engine
+  domain/              rules, values and ports; no disk, network or Keychain
+  application/         use cases: commands, queries, and the transfer queue
+  infrastructure/      the ports, implemented: SFTP, FTP/FTPS, WebDAV, S3, local
+                       disk, Keychain, known_hosts, SSH keys, connection log
+  interface/           UniFFI exports, and the one place that wires it all up
+crates/hop-cli         `hop` command line client on the same engine
+crates/uniffi-bindgen  generates the Swift bindings
+apple/Sources/Hop      the SwiftUI macOS app
+  Domain/              servers, rules, tags, paths, and the ports the app needs
+  Application/         server list, transfers, tabs and panes, prompts
+  Infrastructure/      the ports, implemented: engine, user defaults, Finder
+  Features/            the views, by feature
+  DesignSystem/        colours, controls, glyphs, formatting
+  App/                 entry point, menus, and the wiring (`Composition.swift`)
+scripts/build-macos.sh builds everything into build/Hop.app
+```
+
+Both halves follow Domain-Driven Design. Dependencies point inwards:
+`application` knows only `domain`, and `infrastructure` implements the domain's
+ports. `cargo test` fails if a layer reaches where it shouldn't
+(`crates/hop-core/tests/layers.rs`).
+
+Commands and queries are kept apart (CQS). A query never changes anything. A
+command returns nothing, except the identity of what it made: a new folder's
+path, a transfer's id, a new key. Transfer progress comes back as events.
+
+### The passcode
+
+- Only a salted PBKDF2 hash is kept, in the login Keychain, with the count of wrong
+  tries. A try counts before it is checked, and the wait after too many also holds in a
+  reopened Hop.
+- Length, tries and wait are the one `RULES` value in `crates/hop-core/src/domain/passcode.rs`;
+  the texts in the app follow it. The Auto-Lock times are in `apple/Sources/Hop/Domain/Passcode.swift`.
+- A forgotten passcode means a reset (`application/reset.rs`): saved servers, their
+  passwords, the keys Hop made or imported, its trusted servers and the passcode. Files
+  and keys elsewhere, such as in `~/.ssh`, are never touched. The passcode goes last, so a
+  reset that fails leaves Hop locked.
+- It keeps people out of the app; it doesn't encrypt anything. Someone who can use your
+  Mac account outside Hop can still reach your files and, with your login password,
+  your Keychain.
+- With `HOP_HOME` set, Keychain items get names of their own, apart from the real ones.
+
+### Where data is kept
+
+Everything Hop keeps for you is in one container, `~/Library/Application Support/Hop`,
+open to your account only: `sites.json`, `known_hosts`, `keys/`, `tags.json`, `rules.json`
+and `folders.json`. As with other Mac apps:
+
+- passwords and the passcode's hash are in the Keychain
+- switches, numbers and window positions are in `~/Library/Preferences/app.hop.Hop.plist`,
+  and never name a server or a file
+- copies of server files you opened are in `~/Library/Caches/Hop`, for a week
+
+The container isn't encrypted yet (the disk is, with FileVault). It is made ready for it:
+all its files are read and written in `crates/hop-core/src/infrastructure/container.rs`
+only, which a test checks, so encryption with a key from the Keychain goes in there.
+New data that names servers or files belongs in the container (`DataKind`).
+
+### Moving from Drift
+
+Hop was called Drift before. The first time it opens, it moves what Drift saved: the
+folder, copies of opened files, settings, passwords and the passcode with its count of
+wrong tries (`application/move_from_drift.rs`, called from `App/Main.swift` before anything
+reads data). If Hop has data of its own, that wins and Drift's stays where it is.
+
+- Keychain items and settings are copied and read back first. Then renaming the folder
+  makes it all Hop's, and only after that are Drift's copies removed. A mark in the folder,
+  `.moving-to-hop`, tells a later launch how far a move got.
+- If Drift is open or a step fails, Hop says so and doesn't open. Drift's data is then
+  still in use, and the next launch tries again.
+- With `HOP_HOME` set nothing is moved. The `hop` command waits for the app to do it.
+- A reset and Uninstall Hop also remove what is left of Drift's data.
+
+### Removing Hop
+
+macOS tells an app nothing when it is dragged to the Trash, so its data would stay. Use
+Settings > Advanced > Uninstall Hop instead. It stops transfers, then removes:
+
+- the servers, passwords, passcode and keys, as a reset does, and every other password
+  item Hop has in the Keychain
+- `~/Library/Application Support/Hop`, `~/Library/Caches/Hop`, the settings, saved
+  window state, web caches and crash reports of `app.hop.Hop`, and the same of Drift
+- the app itself (to the Trash), and, once it has quit, the few files macOS writes meanwhile
+
+If any data can't be removed, the app stays, so it can be tried again. The places are listed
+in `apple/Sources/Hop/Infrastructure/MacInstallation.swift`; add new ones there. It is
+off while `HOP_HOME` is set. Finder tags you set, exported server lists and files you
+downloaded are yours and stay. macOS keeps its own notes about permissions you gave.
+
+Quitting removes the hidden `.hoppart` files of unfinished downloads and unfinished
+multipart uploads on S3. Only a crash or a power cut can leave one of those behind.
+
+## Design
+
+Hop keeps tabs and saved servers in the sidebar. Each pane has its own path
+and filter (⌘F). Press Escape in the filter to clear it. Upload and Download
+share the toolbar. Sync is off for now: `Feature.sync` brings it back. Click Info or Transfers to show the side panel, and
+click the selected button again to hide it.
+
+The browser uses Finder's file icons and macOS controls. Shared typography,
+colours and dialog layouts live in `apple/Sources/Hop/DesignSystem/Theme.swift`.
+`HOP_SNAPSHOTS=<folder> scripts/test-app.sh` saves a picture of every screen.
+
+The Connect window's Test connection button signs in for real, opens the start folder
+and hangs up (`Application/ConnectionTest.swift`). It saves nothing.
+
+The app icon is a leaping kangaroo with an orange eye, carrying an orange document: black
+on a cream tile in light, white on black in dark. While Hop is open, its Dock icon follows the
+app's appearance. It is drawn in code by `scripts/make-icon.swift`; rerun it to regenerate
+`apple/Support/Hop` and `apple/Support/AppIcon.icns`.
+
+Pictures of the main screens are in [`docs/screens`](screens).
