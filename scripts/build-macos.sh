@@ -52,9 +52,9 @@ VERSION="$(sed -n 's/^version = "\(.*\)"/\1/p' "$ROOT/Cargo.toml" | head -1)"
 /usr/libexec/PlistBuddy -c "Add :HopLicense string ${LICENSE:-UNLICENSED}" "$PLIST"
 [[ -f "$APPLE/Support/AppIcon.icns" ]] && cp "$APPLE/Support/AppIcon.icns" "$APP/Contents/Resources/"
 
-# Xcode 26+ can compile the layered Hop icon. Keep the hand-tuned
-# .icns for older macOS versions and Command Line Tools builds.
-if xcrun --find actool >/dev/null 2>&1 && [[ "$(xcodebuild -version | awk '/^Xcode / {print int($2)}')" -ge 26 ]]; then
+# Xcode 26+ can compile the layered Hop icon, but it doesn't match the flat one yet: the
+# document covers the paw and its fold is missing. Try it with HOP_LAYERED_ICON=1.
+if [[ -n "${HOP_LAYERED_ICON:-}" ]] && xcrun --find actool >/dev/null 2>&1 && [[ "$(xcodebuild -version | awk '/^Xcode / {print int($2)}')" -ge 26 ]]; then
     ICON_OUT="$(mktemp -d)"
     if xcrun actool "$APPLE/Support/Hop/AppIcon.icon" --compile "$ICON_OUT" \
         --platform macosx --minimum-deployment-target "$MACOSX_DEPLOYMENT_TARGET" \
