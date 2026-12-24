@@ -1,0 +1,16 @@
+# Changelog
+
+Each version here has a [release](https://github.com/kn-fedorov/hop-transfer-client/releases)
+with the same number. New entries go under Unreleased.
+
+## Unreleased
+
+## 0.1.0
+
+The first public version.
+
+- SFTP, FTP and FTPS, WebDAV, Amazon S3 and S3-compatible storage
+- Tabs with two panes, and drag and drop between them and Finder
+- Transfers that pause, resume, retry and carry on after a lost connection
+- Passwords in the macOS Keychain, and an optional passcode with Touch ID
+- The `hop` command line client, built from source for now

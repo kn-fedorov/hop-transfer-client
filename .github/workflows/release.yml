@@ -1,0 +1,62 @@
+name: Release
+
+# A tag such as v0.1.0 builds that version and makes a draft release with it.
+# A pull request that touches the packaging only tries the build.
+on:
+  push:
+    tags: ["v*"]
+  pull_request:
+    paths:
+      - .github/workflows/release.yml
+      - scripts/package.sh
+      - scripts/build-macos.sh
+      - CHANGELOG.md
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: macos-26
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0   # the build number is the number of commits
+          persist-credentials: false
+      - name: Check that the tag is on main
+        if: github.ref_type == 'tag'
+        run: git merge-base --is-ancestor HEAD origin/main
+      - name: Build and pack
+        env:
+          TAG: ${{ github.ref_type == 'tag' && github.ref_name || '' }}
+        run: scripts/package.sh ${TAG:+"$TAG"}
+      - name: Check that the build changed no source files
+        run: git diff --exit-code HEAD
+      - uses: actions/upload-artifact@v7
+        with:
+          name: hop
+          path: dist/
+          if-no-files-found: error
+
+  draft:
+    if: github.ref_type == 'tag'
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: hop
+          path: dist
+      - name: Make the draft release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          cd dist
+          sha256sum --check SHA256SUMS.txt
+          gh release create "$TAG" --draft --verify-tag --title "Hop ${TAG#v}" \
+            --notes-file notes.md Hop-*.zip SHA256SUMS.txt

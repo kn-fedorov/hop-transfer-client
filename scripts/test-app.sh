@@ -14,4 +14,5 @@ if [[ -d "$DEV/Frameworks/Testing.framework" ]]; then
     FLAGS=(-Xswiftc -F -Xswiftc "$DEV/Frameworks" -Xlinker -F -Xlinker "$DEV/Frameworks"
            -Xlinker -rpath -Xlinker "$DEV/Frameworks" -Xlinker -rpath -Xlinker "$DEV/usr/lib")
 fi
-swift test --package-path "$ROOT/apple" ${FLAGS[@]+"${FLAGS[@]}"} "$@"
+# One at a time: they share the main thread, and on a slow computer they would hold each other up.
+swift test --no-parallel --package-path "$ROOT/apple" ${FLAGS[@]+"${FLAGS[@]}"} "$@"
