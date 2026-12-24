@@ -151,6 +151,17 @@ struct ScreenTests {
         try await Task.sleep(for: .milliseconds(60))
     }
 
+    /// Sends both clicks at once: with pauses between them, a slow computer turns them into two single clicks.
+    private func doubleClick(_ window: NSWindow, at point: NSPoint) throws {
+        let start = ProcessInfo.processInfo.systemUptime
+        for (step, type) in [NSEvent.EventType.leftMouseDown, .leftMouseUp, .leftMouseDown, .leftMouseUp].enumerated() {
+            let event = try #require(NSEvent.mouseEvent(with: type, location: point, modifierFlags: [],
+                timestamp: start + Double(step) * 0.02, windowNumber: window.windowNumber,
+                context: nil, eventNumber: 1, clickCount: 1 + step / 2, pressure: 1))
+            NSApplication.shared.sendEvent(event)
+        }
+    }
+
     @Test func savingAnOpenFormKeepsTheNewFolder() async throws {
         let site = server("Studio")
         let t = TestApp(sites: [site])
@@ -270,8 +281,8 @@ struct ScreenTests {
         let host = hostWindow(sidebar)
         defer { host.close(); w.tabs.forEach { $0.dispose() } }
         try await Task.sleep(for: .milliseconds(120))
-        func select(_ y: CGFloat, command: Bool = false, count: Int = 1) async throws {
-            try await click(host, at: NSPoint(x: 72, y: 600 - y), modifiers: command ? .command : [], count: count)
+        func select(_ y: CGFloat, command: Bool = false) async throws {
+            try await click(host, at: NSPoint(x: 72, y: 600 - y), modifiers: command ? .command : [])
         }
         try await select(183)
         await eventually("one click to connect") { w.browser.connectedSite?.id == a.id }
@@ -285,8 +296,8 @@ struct ScreenTests {
         #expect(w.tabs.count == 3)
         if w.tabs.count == 3 { w.close(w.browser) }
         try await select(102)
-        try await select(102, count: 2)
-        #expect(w.renaming === w.tabs.first)
+        try doubleClick(host, at: NSPoint(x: 72, y: 600 - 102))
+        await eventually("a double-click renames the tab") { w.renaming != nil && w.renaming === w.tabs.first }
         w.renaming = nil
         func shortcut(_ key: String, code: UInt16) async throws {
             let event = try #require(NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: .command,
