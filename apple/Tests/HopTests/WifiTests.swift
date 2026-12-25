@@ -14,6 +14,7 @@ struct WifiTests {
         func onUpdate(update: TransferUpdate) { lock.withLock { all[update.id, default: []].append(update) } }
         func onSaved(transferId: UInt64, file: FileEntry) {}
         func onConflict(conflict: TransferConflict) -> ConflictReply { ConflictReply(action: .replace, applyToAll: true) }
+        func onAccessLost(transferId: UInt64, file: String, message: String) -> Bool { false }
         subscript(id: UInt64) -> [TransferUpdate] { lock.withLock { all[id] ?? [] } }
         func bytes(_ ids: [UInt64]) -> UInt64 { ids.reduce(0) { $0 + (self[$1].last?.bytesDone ?? 0) } }
         func ended(_ id: UInt64) -> Bool {

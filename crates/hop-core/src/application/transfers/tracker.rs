@@ -11,7 +11,7 @@ use tokio::sync::watch;
 
 use super::job::{Job, JobState};
 use super::limiter::Limiter;
-use crate::domain::error::Result;
+use crate::domain::error::{HopError, Result};
 use crate::domain::file::{FileEntry, FileSystem, FileVersion, Meter, Resume, Stored};
 use crate::domain::local_disk::LocalDisk;
 use crate::domain::naming::keep_both_name;
@@ -56,6 +56,8 @@ pub struct Tracker {
     standing: Mutex<Option<ConflictAction>>,
     conflicts: AtomicU64,
     asking: AtomicBool,
+    /// The user would rather not move than lose an access list.
+    kept_access: AtomicBool,
     /// Held while deciding where a file goes, so the user gets one question at a time.
     deciding: tokio::sync::Mutex<()>,
     limiter: Arc<Limiter>,
@@ -95,6 +97,7 @@ impl Tracker {
             standing: Mutex::new(None),
             conflicts: AtomicU64::new(0),
             asking: AtomicBool::new(false),
+            kept_access: AtomicBool::new(false),
             deciding: tokio::sync::Mutex::default(),
             limiter,
             disk,
@@ -325,6 +328,33 @@ impl Tracker {
         let reply = tokio::task::spawn_blocking(move || observer.on_conflict(conflict)).await;
         self.asking.store(false, Ordering::Relaxed);
         reply.unwrap_or(ConflictReply { action: ConflictAction::Skip, apply_to_all: false })
+    }
+
+    /// Takes the answer of a request about an access list. When the list can't be carried over,
+    /// the user decides, once for the whole transfer: None to go on without it, or an end.
+    pub async fn or_without_access<T>(&self, path: &str, result: Result<T>) -> Result<Option<T>> {
+        let message = match result {
+            Err(HopError::Access { message }) => message,
+            other => return other.map(Some),
+        };
+        let _turn = self.deciding.lock().await;
+        if self.state.lock().unwrap().without_access {
+            return Ok(None);
+        }
+        // Another file's question was answered with no.
+        if self.kept_access.load(Ordering::Relaxed) || self.cancelled() {
+            return Err(HopError::Cancelled);
+        }
+        let (observer, id, file) = (self.observer.clone(), self.id, path.to_string());
+        self.asking.store(true, Ordering::Relaxed);
+        let go_on = tokio::task::spawn_blocking(move || observer.on_access_lost(id, file, message)).await;
+        self.asking.store(false, Ordering::Relaxed);
+        if go_on.unwrap_or(false) {
+            self.state.lock().unwrap().without_access = true;
+            return Ok(None);
+        }
+        self.kept_access.store(true, Ordering::Relaxed);
+        Err(HopError::Cancelled)
     }
 
     /// Notes that a file goes to its planned place, so another try doesn't ask again.

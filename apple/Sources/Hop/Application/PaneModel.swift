@@ -216,6 +216,8 @@ final class PaneModel {
             try await connection.rename(entry: entry, newName: name)
             app.opened.moved(entry.path, to: to, on: site)
             refresh()
+        } catch where error.isAboutAccess {
+            _ = app.transfers.move(entry, to: to, on: site, secret: secret)
         } catch {
             if error.isConnectionLost { onConnectionLost?() }
             self.error = describe(error)
@@ -245,6 +247,8 @@ final class PaneModel {
             do {
                 app.opened.moved(item.path, to: try await connection.moveTo(entry: item, folder: folder), on: site)
                 moved += 1
+            } catch where error.isAboutAccess {
+                _ = app.transfers.move(item, to: to, on: site, secret: secret)
             } catch {
                 if error.isConnectionLost { onConnectionLost?() }
                 failure = "Couldn’t move “\(item.name)”: \(describe(error))"
@@ -284,8 +288,12 @@ final class PaneModel {
                 if connection.movesSlowly(entry: entry) {
                     try await app.transfers.finishMove(entry, to: renamed(entry, name), on: site, secret: secret)
                 } else {
-                    try await connection.rename(entry: entry, newName: name)
-                    app.opened.moved(entry.path, to: renamed(entry, name), on: site)
+                    do {
+                        try await connection.rename(entry: entry, newName: name)
+                        app.opened.moved(entry.path, to: renamed(entry, name), on: site)
+                    } catch where error.isAboutAccess {
+                        try await app.transfers.finishMove(entry, to: renamed(entry, name), on: site, secret: secret)
+                    }
                 }
             } catch is CancellationError {
                 break

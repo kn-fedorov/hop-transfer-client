@@ -1595,6 +1595,12 @@ public protocol TransferObserver: AnyObject, Sendable {
      */
     func onConflict(conflict: TransferConflict)  -> ConflictReply
     
+    /**
+     * Asks whether to go on with a move although `file`'s access list gets lost, for the reason
+     * in `message`. The answer holds for the whole transfer. Called and may block as above.
+     */
+    func onAccessLost(transferId: UInt64, file: String, message: String)  -> Bool
+    
 }
 /**
  * Told how transfers are going, and asked about clashes.
@@ -1681,6 +1687,21 @@ open func onConflict(conflict: TransferConflict) -> ConflictReply  {
     uniffi_hop_core_fn_method_transferobserver_on_conflict(
             self.uniffiCloneHandle(),
         FfiConverterTypeTransferConflict_lower(conflict),$0
+    )
+})
+}
+    
+    /**
+     * Asks whether to go on with a move although `file`'s access list gets lost, for the reason
+     * in `message`. The answer holds for the whole transfer. Called and may block as above.
+     */
+open func onAccessLost(transferId: UInt64, file: String, message: String) -> Bool  {
+    return try!  FfiConverterBool.lift(try! rustCall() {
+    uniffi_hop_core_fn_method_transferobserver_on_access_lost(
+            self.uniffiCloneHandle(),
+        FfiConverterUInt64.lower(transferId),
+        FfiConverterString.lower(file),
+        FfiConverterString.lower(message),$0
     )
 })
 }
@@ -1781,6 +1802,34 @@ fileprivate struct UniffiCallbackInterfaceTransferObserver {
 
             
             let writeReturn = { uniffiOutReturn.pointee = FfiConverterTypeConflictReply_lower($0) }
+            uniffiTraitInterfaceCall(
+                callStatus: uniffiCallStatus,
+                makeCall: makeCall,
+                writeReturn: writeReturn
+            )
+        },
+        onAccessLost: { (
+            uniffiHandle: UInt64,
+            transferId: UInt64,
+            file: RustBuffer,
+            message: RustBuffer,
+            uniffiOutReturn: UnsafeMutablePointer<Int8>,
+            uniffiCallStatus: UnsafeMutablePointer<RustCallStatus>
+        ) in
+            let makeCall = {
+                () throws -> Bool in
+                guard let uniffiObj = try? FfiConverterTypeTransferObserver.handleMap.get(handle: uniffiHandle) else {
+                    throw UniffiInternalError.unexpectedStaleHandle
+                }
+                return uniffiObj.onAccessLost(
+                     transferId: try FfiConverterUInt64.lift(transferId),
+                     file: try FfiConverterString.lift(file),
+                     message: try FfiConverterString.lift(message)
+                )
+            }
+
+            
+            let writeReturn = { uniffiOutReturn.pointee = FfiConverterBool.lower($0) }
             uniffiTraitInterfaceCall(
                 callStatus: uniffiCallStatus,
                 makeCall: makeCall,
@@ -3791,6 +3840,11 @@ public enum HopError: Swift.Error, Equatable, Hashable, Foundation.LocalizedErro
     )
     case Local(message: String
     )
+    /**
+     * Who may open a file can't be carried over to its copy, so the user has to decide.
+     */
+    case Access(message: String
+    )
     case InvalidName(name: String
     )
     case Cancelled
@@ -3851,10 +3905,13 @@ public struct FfiConverterTypeHopError: FfiConverterRustBuffer {
         case 8: return .Local(
             message: try FfiConverterString.read(from: &buf)
             )
-        case 9: return .InvalidName(
+        case 9: return .Access(
+            message: try FfiConverterString.read(from: &buf)
+            )
+        case 10: return .InvalidName(
             name: try FfiConverterString.read(from: &buf)
             )
-        case 10: return .Cancelled
+        case 11: return .Cancelled
 
          default: throw UniffiInternalError.unexpectedEnumCase
         }
@@ -3911,13 +3968,18 @@ public struct FfiConverterTypeHopError: FfiConverterRustBuffer {
             FfiConverterString.write(message, into: &buf)
             
         
-        case let .InvalidName(name):
+        case let .Access(message):
             writeInt(&buf, Int32(9))
+            FfiConverterString.write(message, into: &buf)
+            
+        
+        case let .InvalidName(name):
+            writeInt(&buf, Int32(10))
             FfiConverterString.write(name, into: &buf)
             
         
         case .Cancelled:
-            writeInt(&buf, Int32(10))
+            writeInt(&buf, Int32(11))
         
         }
     }
@@ -5651,6 +5713,9 @@ private let initializationResult: InitializationResult = {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_hop_core_checksum_method_transferobserver_on_conflict() != 36715) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_hop_core_checksum_method_transferobserver_on_access_lost() != 38427) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_hop_core_checksum_method_connection_close() != 3038) {

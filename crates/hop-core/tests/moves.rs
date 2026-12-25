@@ -157,3 +157,36 @@ async fn a_plain_move_never_replaces_anything() {
     assert_eq!(c.move_to(&a, "/site2").await.unwrap(), "/site2/a");
     assert!(server.read("/site/a").is_none() && server.read("/site2/a").is_some());
 }
+
+#[test]
+fn public_files_stay_public() {
+    let (server, w, q) = a_folder();
+    server.public.lock().unwrap().extend(["/site/a".to_string(), "/site/deep/er/c".into()]);
+    w.done(q.move_item(site(), None, folder("site"), "/renamed".into()));
+    let public = server.public.lock().unwrap();
+    assert!(public.contains("/renamed/a") && public.contains("/renamed/deep/er/c") && !public.contains("/renamed/d"));
+    assert!(w.access_lost.lock().unwrap().is_empty());
+}
+
+#[test]
+fn asks_once_before_an_access_list_gets_lost() {
+    for (hidden, asked_about) in [(true, None), (false, Some("/site/a"))] {
+        let (server, w, q) = a_folder();
+        server.public.lock().unwrap().extend(["/site/a".to_string()]);
+        server.hides_access.store(hidden, SeqCst);
+        server.fixes_access.store(!hidden, SeqCst);
+        let id = q.move_item(site(), None, folder("site"), "/renamed".into());
+        assert_eq!(w.end(id).state, TransferState::Cancelled);
+        assert!(is_whole(&server, "/site"), "nothing was deleted");
+        assert!(!server.moves.lock().unwrap().iter().any(|m| m.starts_with("delete")));
+        assert_eq!(w.access_lost.lock().unwrap().len(), 1);
+        if let Some(file) = asked_about {
+            assert_eq!(w.access_lost.lock().unwrap()[0], file);
+        }
+        // Yes counts for all of it.
+        w.go_on.store(true, SeqCst);
+        w.done(q.retry(id).unwrap());
+        assert!(is_whole(&server, "/renamed") && gone(&server, "/site"));
+        assert_eq!(w.access_lost.lock().unwrap().len(), 2);
+    }
+}

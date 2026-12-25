@@ -15,6 +15,7 @@ impl TransferObserver for Collect {
         self.0.lock().unwrap().push((u.id, u.state));
     }
     fn on_saved(&self, _: u64, _: FileEntry) {}
+    fn on_access_lost(&self, _: u64, _: String, _: String) -> bool { false }
     fn on_conflict(&self, _: TransferConflict) -> ConflictReply {
         ConflictReply { action: ConflictAction::Replace, apply_to_all: false }
     }
@@ -75,6 +76,7 @@ impl TransferObserver for KeepsBoth {
         self.updates.lock().unwrap().push(u);
     }
     fn on_saved(&self, _: u64, _: FileEntry) {}
+    fn on_access_lost(&self, _: u64, _: String, _: String) -> bool { false }
     fn on_conflict(&self, _: TransferConflict) -> ConflictReply {
         self.asked.fetch_add(1, Ordering::Relaxed);
         ConflictReply { action: ConflictAction::KeepBoth, apply_to_all: false }

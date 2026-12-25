@@ -48,7 +48,8 @@
   right-click or Server menu. Nothing is replaced, and a drag with ⌥ does nothing
   - S3 can't move folders or rename them, so Hop copies every object, checks the copies and
     only then deletes the originals. That shows in the transfer list, and can be stopped and
-    tried again. Copies keep their type, metadata and tags, but not their own access list (ACL)
+    tried again. Copies keep their type, metadata, tags and access list (ACL). If Hop can't
+    read or set an access list, it asks before going on
 - Open a server file in any app, and each save goes back to where it came from, with the
   file's permissions kept and a notice when it is done. Works after closing the tab too
   - if the file changed on the server since you opened it, Hop asks before replacing it

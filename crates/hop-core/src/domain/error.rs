@@ -28,6 +28,10 @@ pub enum HopError {
     #[error("{message}")]
     Local { message: String },
 
+    /// Who may open a file can't be carried over to its copy, so the user has to decide.
+    #[error("{message}")]
+    Access { message: String },
+
     #[error("“{name}” is not a valid file name.")]
     InvalidName { name: String },
 
@@ -43,6 +47,7 @@ impl HopError {
     pub fn no_space(m: impl ToString) -> Self { HopError::NoSpace { message: m.to_string() } }
     pub fn auth(m: impl ToString) -> Self { HopError::Authentication { message: m.to_string() } }
     pub fn remote(m: impl ToString) -> Self { HopError::Remote { message: m.to_string() } }
+    pub fn access(m: impl ToString) -> Self { HopError::Access { message: m.to_string() } }
     pub fn local(m: impl ToString) -> Self { HopError::Local { message: m.to_string() } }
 
     /// Errors after which the connection should be thrown away rather than reused.

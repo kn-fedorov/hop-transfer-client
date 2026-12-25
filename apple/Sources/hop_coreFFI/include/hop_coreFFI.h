@@ -305,6 +305,13 @@ typedef void (*UniffiCallbackInterfaceTransferObserverMethod2)(uint64_t, RustBuf
     );
 
 #endif
+#ifndef UNIFFI_FFIDEF_CALLBACK_INTERFACE_TRANSFER_OBSERVER_METHOD3
+#define UNIFFI_FFIDEF_CALLBACK_INTERFACE_TRANSFER_OBSERVER_METHOD3
+typedef void (*UniffiCallbackInterfaceTransferObserverMethod3)(uint64_t, uint64_t, RustBuffer, RustBuffer, int8_t* _Nonnull, 
+        RustCallStatus *_Nonnull uniffiCallStatus
+    );
+
+#endif
 #ifndef UNIFFI_FFIDEF_V_TABLE_CALLBACK_INTERFACE_DRIFT_SETTINGS
 #define UNIFFI_FFIDEF_V_TABLE_CALLBACK_INTERFACE_DRIFT_SETTINGS
 typedef struct UniffiVTableCallbackInterfaceDriftSettings {
@@ -335,6 +342,7 @@ typedef struct UniffiVTableCallbackInterfaceTransferObserver {
     UniffiCallbackInterfaceTransferObserverMethod0 _Nonnull onUpdate;
     UniffiCallbackInterfaceTransferObserverMethod1 _Nonnull onSaved;
     UniffiCallbackInterfaceTransferObserverMethod2 _Nonnull onConflict;
+    UniffiCallbackInterfaceTransferObserverMethod3 _Nonnull onAccessLost;
 } UniffiVTableCallbackInterfaceTransferObserver;
 
 #endif
@@ -426,6 +434,11 @@ void uniffi_hop_core_fn_method_transferobserver_on_saved(uint64_t ptr, uint64_t 
 #ifndef UNIFFI_FFIDEF_UNIFFI_HOP_CORE_FN_METHOD_TRANSFEROBSERVER_ON_CONFLICT
 #define UNIFFI_FFIDEF_UNIFFI_HOP_CORE_FN_METHOD_TRANSFEROBSERVER_ON_CONFLICT
 RustBuffer uniffi_hop_core_fn_method_transferobserver_on_conflict(uint64_t ptr, RustBuffer conflict, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_HOP_CORE_FN_METHOD_TRANSFEROBSERVER_ON_ACCESS_LOST
+#define UNIFFI_FFIDEF_UNIFFI_HOP_CORE_FN_METHOD_TRANSFEROBSERVER_ON_ACCESS_LOST
+int8_t uniffi_hop_core_fn_method_transferobserver_on_access_lost(uint64_t ptr, uint64_t transfer_id, RustBuffer file, RustBuffer message, RustCallStatus *_Nonnull out_status
 );
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_HOP_CORE_FN_CLONE_CONNECTION
@@ -1246,6 +1259,12 @@ uint16_t uniffi_hop_core_checksum_method_transferobserver_on_saved(void
 #ifndef UNIFFI_FFIDEF_UNIFFI_HOP_CORE_CHECKSUM_METHOD_TRANSFEROBSERVER_ON_CONFLICT
 #define UNIFFI_FFIDEF_UNIFFI_HOP_CORE_CHECKSUM_METHOD_TRANSFEROBSERVER_ON_CONFLICT
 uint16_t uniffi_hop_core_checksum_method_transferobserver_on_conflict(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_HOP_CORE_CHECKSUM_METHOD_TRANSFEROBSERVER_ON_ACCESS_LOST
+#define UNIFFI_FFIDEF_UNIFFI_HOP_CORE_CHECKSUM_METHOD_TRANSFEROBSERVER_ON_ACCESS_LOST
+uint16_t uniffi_hop_core_checksum_method_transferobserver_on_access_lost(void
     
 );
 #endif

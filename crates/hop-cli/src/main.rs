@@ -100,6 +100,10 @@ impl TransferObserver for PrintProgress {
         ConflictReply { action: ConflictAction::Replace, apply_to_all: false }
     }
 
+    fn on_access_lost(&self, _: u64, _: String, _: String) -> bool {
+        false
+    }
+
     fn on_update(&self, u: TransferUpdate) {
         let mb = |b: u64| b as f64 / 1_048_576.0;
         match &u.state {

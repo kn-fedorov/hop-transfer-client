@@ -13,7 +13,7 @@ with the same number. New entries go under Unreleased.
 - Move files and folders within a server: drag them onto a folder, or choose Move to… in the
   right-click or Server menu. Nothing is ever replaced
 - Folders on S3 can be moved and renamed too. Hop copies everything first, checks the copies and only
-  then deletes the originals, with progress in the transfer list
+  then deletes the originals, with progress in the transfer list. A public file stays public
 
 ## 0.1.0
 

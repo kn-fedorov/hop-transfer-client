@@ -112,6 +112,8 @@ final class TransferBridge: TransferObserver, @unchecked Sendable {
     @MainActor var saved: ((UInt64, FileEntry) -> Void)?
     @MainActor var ask: ((TransferConflict, @escaping (ConflictReply) -> Void) -> Void)?
 
+    @MainActor var askAboutAccess: ((UInt64, String, String, @escaping (Bool) -> Void) -> Void)?
+
     func onUpdate(update: TransferUpdate) {
         Task { @MainActor in self.update?(update) }
     }
@@ -122,18 +124,36 @@ final class TransferBridge: TransferObserver, @unchecked Sendable {
 
     /// Runs on an engine worker thread: waits for the user's answer on the main actor.
     func onConflict(conflict: TransferConflict) -> ConflictReply {
+        wait(orElse: ConflictReply(action: .skip, applyToAll: false)) { answer in
+            guard let ask = self.ask else { return false }
+            ask(conflict, answer)
+            return true
+        }
+    }
+
+    /// The same, for a move that would lose who may open a file.
+    func onAccessLost(transferId: UInt64, file: String, message: String) -> Bool {
+        wait(orElse: false) { answer in
+            guard let ask = self.askAboutAccess else { return false }
+            ask(transferId, file, message, answer)
+            return true
+        }
+    }
+
+    /// Holds this thread until `ask` gets its answer. It returns false when there is nobody to ask.
+    private func wait<T: Sendable>(orElse other: T, _ ask: @escaping @MainActor (@escaping (T) -> Void) -> Bool) -> T {
         let done = DispatchSemaphore(value: 0)
-        let box = ReplyBox()
+        let box = Box(other)
         Task { @MainActor in
-            guard let ask = self.ask else { done.signal(); return }
-            ask(conflict) { reply in box.reply = reply; done.signal() }
+            if !ask({ box.reply = $0; done.signal() }) { done.signal() }
         }
         done.wait()
         return box.reply
     }
 
-    private final class ReplyBox: @unchecked Sendable {
-        var reply = ConflictReply(action: .skip, applyToAll: false)
+    private final class Box<T>: @unchecked Sendable {
+        var reply: T
+        init(_ reply: T) { self.reply = reply }
     }
 }
 
