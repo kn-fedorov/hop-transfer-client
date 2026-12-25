@@ -8,6 +8,8 @@ with the same number. New entries go under Unreleased.
 - Delete a server folder from its … menu in the sidebar. The servers in it stay in the list
 - Show Connection Log is now ⌥⌘K. It shared ⌥⌘L with Transfers, so only one of them opened
 - A new icon, Midnight: a pale kangaroo on dark blue, the same in light and dark
+- Files you open from a server upload again each time you save them. Hop asks first if the file changed
+  on the server, and keeps your copy if an upload fails. Settings > Transfers turns it off
 
 ## 0.1.0
 

@@ -10,6 +10,7 @@ enum Pref {
     static let downloadLimitMB = "downloadLimitMB"
     static let keepDates = "keepDates"
     static let notifyWhenDone = "notifyWhenDone"
+    static let uploadEdits = "uploadEdits"
     static let syncCompare = "syncCompare"                // dateAndSize, size
     static let syncDirection = "syncDirection"            // upload, download, mirror
     static let syncDeleteMissing = "syncDeleteMissing"
@@ -37,7 +38,7 @@ struct UserPreferences: Preferences {
         self.store = store
         store.register(defaults: [
             Pref.conflictPolicy: "ask", Pref.maxConcurrent: 4, Pref.limitUpload: false, Pref.uploadLimitMB: 5,
-            Pref.limitDownload: false, Pref.downloadLimitMB: 20, Pref.keepDates: true, Pref.notifyWhenDone: true,
+            Pref.limitDownload: false, Pref.downloadLimitMB: 20, Pref.keepDates: true, Pref.notifyWhenDone: true, Pref.uploadEdits: true,
             Pref.syncCompare: "dateAndSize", Pref.syncDirection: "upload", Pref.syncDeleteMissing: false,
             Pref.skipPatterns: TransferPreferences.defaultSkip, Pref.fileMode: "644", Pref.dirMode: "755",
             Pref.connectTimeout: 30, Pref.keepAlive: true, Pref.askBeforeDelete: true, Pref.showHidden: true,
@@ -72,6 +73,7 @@ struct UserPreferences: Preferences {
     var askBeforeDelete: Bool { store.bool(forKey: Pref.askBeforeDelete) }
     var downloadsOnDoubleClick: Bool { store.string(forKey: Pref.doubleClick) == "download" }
     var notifyWhenDone: Bool { store.bool(forKey: Pref.notifyWhenDone) }
+    var uploadsEdits: Bool { store.bool(forKey: Pref.uploadEdits) }
 
     var autoLock: AutoLock { AutoLock(rawValue: store.integer(forKey: Pref.autoLock)) ?? .standard }
     var unlocksWithTouchID: Bool { store.bool(forKey: Pref.touchID) }

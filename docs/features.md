@@ -44,6 +44,12 @@
   moved into place when complete
 - Drag files between the two sides, onto a folder in either list, and to and from
   Finder. Within this Mac a drag moves files (hold ⌥ to copy) and never replaces any
+- Open a server file in any app, and each save goes back to where it came from, with the
+  file's permissions kept and a notice when it is done. Works after closing the tab too
+  - if the file changed on the server since you opened it, Hop asks before replacing it
+  - if an upload fails, your copy stays on this Mac and the notice offers Try again. Edits
+    that didn't make it before Hop quit go up the next time it opens
+  - Settings > Transfers > Upload changes when you save turns it off
 - A Transfers window (⌥⌘L) with totals, speed, time left and Active /
   Finished / Failed lists
 - Click a saved or pinned server to open it or switch to its tab. ⌘-click

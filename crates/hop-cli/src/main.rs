@@ -13,6 +13,7 @@ use std::io::{BufRead, Write};
 use std::sync::{Arc, Mutex};
 
 use async_trait::async_trait;
+use hop_core::domain::file::FileEntry;
 use hop_core::domain::host_key::{HostKeyInfo, HostKeyVerifier};
 use hop_core::domain::path;
 use hop_core::domain::site::{AuthMethod, Site, TransferProtocol};
@@ -93,6 +94,7 @@ struct PrintProgress {
 }
 
 impl TransferObserver for PrintProgress {
+    fn on_saved(&self, _: u64, _: FileEntry) {}
     fn on_conflict(&self, c: TransferConflict) -> ConflictReply {
         eprintln!("\n{} already exists; replacing it.", c.name);
         ConflictReply { action: ConflictAction::Replace, apply_to_all: false }

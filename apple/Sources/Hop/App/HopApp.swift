@@ -65,7 +65,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
         guard let app else { return .terminateNow }
-        if app.transfers.active.isEmpty {
+        app.opened.uploadNow()
+        if app.transfers.active.isEmpty && !app.opened.isUploading {
             Self.quit(app)
         } else {
             app.prompts.confirmQuit = true
@@ -80,6 +81,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     static func quit(_ app: AppModel) {
         Task {
+            app.opened.quit()
             await app.transfers.shutDown()
             NSApp.reply(toApplicationShouldTerminate: true)
         }

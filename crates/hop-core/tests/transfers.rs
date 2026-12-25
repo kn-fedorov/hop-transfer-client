@@ -4,6 +4,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
+use hop_core::domain::file::FileEntry;
 use hop_core::domain::site::Site;
 use hop_core::domain::transfer::*;
 use hop_core::interface::ffi::TransferQueue;
@@ -13,6 +14,7 @@ impl TransferObserver for Collect {
     fn on_update(&self, u: TransferUpdate) {
         self.0.lock().unwrap().push((u.id, u.state));
     }
+    fn on_saved(&self, _: u64, _: FileEntry) {}
     fn on_conflict(&self, _: TransferConflict) -> ConflictReply {
         ConflictReply { action: ConflictAction::Replace, apply_to_all: false }
     }
@@ -72,6 +74,7 @@ impl TransferObserver for KeepsBoth {
     fn on_update(&self, u: TransferUpdate) {
         self.updates.lock().unwrap().push(u);
     }
+    fn on_saved(&self, _: u64, _: FileEntry) {}
     fn on_conflict(&self, _: TransferConflict) -> ConflictReply {
         self.asked.fetch_add(1, Ordering::Relaxed);
         ConflictReply { action: ConflictAction::KeepBoth, apply_to_all: false }

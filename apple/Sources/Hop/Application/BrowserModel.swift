@@ -157,6 +157,7 @@ final class BrowserModel: Identifiable {
                 let conn = try await app.connector.connect(to: site, secret: secret)
                 guard !Task.isCancelled else { await conn.close(); return }
                 self.secret = secret
+                app.opened.connected(to: site, secret: secret)
                 let pane = PaneModel(app: app, connection: conn, startPath: lastRemotePath)
                 remote = pane
                 activeSide = .remote
@@ -258,6 +259,7 @@ final class BrowserModel: Identifiable {
             let pane = PaneModel(app: app, connection: conn, startPath: l.path)
             remote = pane
             lost = nil
+            app.opened.connected(to: l.site, secret: secret)
             watch(pane)
             pane.refresh()
             if let old { Task { await old.connection.close() } }
@@ -364,7 +366,16 @@ final class BrowserModel: Identifiable {
     /// Opens a server file by downloading it to a private folder first.
     func openRemote(_ entry: FileEntry) {
         guard let remote, !entry.isDir else { return }
-        app.transfers.open(entry, from: remote.site, secret: secret)
+        let (site, secret) = (remote.site, secret)
+        Task {
+            // The list may be old, and edits are compared with the file as it is now.
+            var entry = entry
+            if let now = try? await remote.connection.stat(path: entry.path) {
+                (entry.size, entry.modified) = (now.size, now.modified)
+                entry.permissions = now.permissions ?? entry.permissions
+            }
+            app.opened.open(entry, from: site, secret: secret)
+        }
     }
 
     /// Downloads one item to exactly this path, and returns when it is there.

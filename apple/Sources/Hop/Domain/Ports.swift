@@ -114,6 +114,8 @@ protocol Preferences {
     var askBeforeDelete: Bool { get }
     var downloadsOnDoubleClick: Bool { get }
     var notifyWhenDone: Bool { get }
+    /// Whether files opened from a server go back there when they are saved.
+    var uploadsEdits: Bool { get }
     var autoLock: AutoLock { get }
     var unlocksWithTouchID: Bool { get }
     var asksForFolderAccess: Bool { get }
@@ -190,10 +192,27 @@ protocol Workspace {
     /// Closes file panels and previews, which float over Hop's own windows.
     func closePanels()
     func copy(_ text: String)
-    /// Makes a private folder for a file about to be opened, and returns its path.
+    /// Makes a private folder for a file on its way to somewhere else, and returns its path.
     func makeOpeningFolder() -> String
     /// Removes a copy Hop made in such a folder, once it is no longer needed.
     func discardCopy(_ path: String)
+}
+
+/// Copies of server files opened in other apps, and the list of them.
+@MainActor
+protocol OpenedCopies {
+    /// The list as it was last saved. An error means it isn't known.
+    func saved() throws -> [OpenedFile]
+    /// Nil when there is no such file.
+    func version(of path: String) -> CopyVersion?
+
+    func save(_ files: [OpenedFile]) throws
+    /// Makes a private folder for one copy, and returns its path.
+    func makeFolder() -> String
+    /// Removes a copy and its folder, unless something else is in there. Returns whether it did.
+    @discardableResult func remove(_ copy: String) -> Bool
+    /// Calls `changed` when a copy may have been saved.
+    func watch(_ changed: @escaping @MainActor () -> Void)
 }
 
 @MainActor

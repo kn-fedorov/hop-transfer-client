@@ -6,7 +6,7 @@ import Testing
 @Suite("When things go wrong")
 struct FaultTests {
     private func clash(_ id: UInt64, _ name: String) -> TransferConflict {
-        TransferConflict(transferId: id, name: name, direction: .upload, sourceSize: 1, sourceModified: nil, targetSize: 2, targetModified: nil, count: 1)
+        TransferConflict(transferId: id, name: name, direction: .upload, sourceSize: 1, sourceModified: nil, targetSize: 2, targetModified: nil, count: 1, changedSinceOpened: false)
     }
     private func key(_ host: String, _ fingerprint: String = "f") -> HostKeyInfo {
         HostKeyInfo(host: host, port: 22, keyType: "ssh-ed25519", fingerprint: fingerprint)

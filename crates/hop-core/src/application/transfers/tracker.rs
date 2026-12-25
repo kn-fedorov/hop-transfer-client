@@ -12,7 +12,7 @@ use tokio::sync::watch;
 use super::job::{Job, JobState};
 use super::limiter::Limiter;
 use crate::domain::error::Result;
-use crate::domain::file::{FileSystem, FileVersion, Meter, Resume};
+use crate::domain::file::{FileEntry, FileSystem, FileVersion, Meter, Resume};
 use crate::domain::local_disk::LocalDisk;
 use crate::domain::naming::keep_both_name;
 use crate::domain::transfer::{
@@ -295,6 +295,20 @@ impl Tracker {
         if let Some(a) = self.options.conflict.action() {
             return a;
         }
+        let reply = self.ask(name, source, target, count, false).await;
+        if reply.apply_to_all {
+            *self.standing.lock().unwrap() = Some(reply.action);
+        }
+        reply.action
+    }
+
+    /// Whether an edited copy may replace its original, which changed since it was opened.
+    /// Always asks: the setting for clashes is about files that happen to share a name.
+    pub async fn may_replace_changed(&self, name: &str, source: FileVersion, target: FileVersion) -> bool {
+        self.ask(name, source, target, 1, true).await.action == ConflictAction::Replace
+    }
+
+    async fn ask(&self, name: &str, source: FileVersion, target: FileVersion, count: u64, changed_since_opened: bool) -> ConflictReply {
         let observer = self.observer.clone();
         let conflict = TransferConflict {
             transfer_id: self.id,
@@ -305,16 +319,22 @@ impl Tracker {
             target_size: target.size,
             target_modified: target.modified,
             count,
+            changed_since_opened,
         };
         self.asking.store(true, Ordering::Relaxed);
         let reply = tokio::task::spawn_blocking(move || observer.on_conflict(conflict)).await;
         self.asking.store(false, Ordering::Relaxed);
-        let reply = reply
-            .unwrap_or(ConflictReply { action: ConflictAction::Skip, apply_to_all: false });
-        if reply.apply_to_all {
-            *self.standing.lock().unwrap() = Some(reply.action);
-        }
-        reply.action
+        reply.unwrap_or(ConflictReply { action: ConflictAction::Skip, apply_to_all: false })
+    }
+
+    /// Notes that a file goes to its planned place, so another try doesn't ask again.
+    pub fn settle(&self, key: &str) {
+        self.state.lock().unwrap().settled.insert(key.to_string(), Some(key.to_string()));
+    }
+
+    /// Reports what an edited file looks like on the server now.
+    pub fn saved_as(&self, file: FileEntry) {
+        self.observer.on_saved(self.id, file);
     }
 
     /// Bytes and files so far, to tell a moving transfer from a stuck one.

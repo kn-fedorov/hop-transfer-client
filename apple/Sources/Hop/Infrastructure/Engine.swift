@@ -109,10 +109,15 @@ struct EngineConnector: Connector {
 final class TransferBridge: TransferObserver, @unchecked Sendable {
     /// Set once, before the first transfer starts.
     @MainActor var update: ((TransferUpdate) -> Void)?
+    @MainActor var saved: ((UInt64, FileEntry) -> Void)?
     @MainActor var ask: ((TransferConflict, @escaping (ConflictReply) -> Void) -> Void)?
 
     func onUpdate(update: TransferUpdate) {
         Task { @MainActor in self.update?(update) }
+    }
+
+    func onSaved(transferId: UInt64, file: FileEntry) {
+        Task { @MainActor in self.saved?(transferId, file) }
     }
 
     /// Runs on an engine worker thread: waits for the user's answer on the main actor.

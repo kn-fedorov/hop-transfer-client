@@ -402,3 +402,54 @@ fn transfers_survive_a_flaky_line() {
         }
     });
 }
+
+/// Editing a server file: it goes back in place, twice in a row without a question, and
+/// with one as soon as someone else has changed it.
+#[test]
+#[ignore = "needs the test servers: scripts/test.sh servers"]
+fn edited_files_go_back_in_place() {
+    for s in sites() {
+        let kind = s.protocol;
+        let dir = tempfile::tempdir().unwrap();
+        let (copy, theirs) = (dir.path().join("page.html"), dir.path().join("theirs"));
+        let d = Hop::new();
+        let rt = tokio::runtime::Runtime::new().unwrap();
+        let fs = rt.block_on(d.open(&s, PASSWORD)).unwrap();
+        let folder = under(&fs.home(), "edited");
+        let remote = under(&folder, "page.html");
+        let opened = rt.block_on(async {
+            fs.mkdir(&folder).await.unwrap();
+            put(&*fs, &theirs, b"as it was", &remote).await.unwrap();
+            if fs.supports_attrs() {
+                let _ = fs.set_attrs(&remote, Some(0o640), Some(1_600_000_000)).await;
+            }
+            fs.stat(&remote).await.unwrap()
+        });
+        let w = Watcher::new(ConflictAction::Skip, false);
+        let q = queue(d.connector.clone(), w.clone(), 2);
+        q.set_options(hop_core::domain::transfer::TransferOptions { file_mode: Some(0o600), ..Default::default() });
+        let edit = |text_: &str, opened: FileEntry| {
+            std::fs::write(&copy, text_).unwrap();
+            w.done(q.upload_edited(s.clone(), Some(PASSWORD.into()), text(&copy), opened));
+            rt.block_on(get(&*fs, &remote, &dir.path().join("back"))).unwrap()
+        };
+        assert_eq!(edit("my first edit", opened.clone()), b"my first edit", "{kind:?}");
+        let saved = w.saved.lock().unwrap().last().unwrap().1.clone();
+        assert_eq!(saved, FileEntry { is_symlink: opened.is_symlink, ..rt.block_on(fs.stat(&remote)).unwrap() }, "{kind:?}");
+        assert_eq!(saved.permissions, opened.permissions, "{kind:?}: permissions stay");
+        assert_eq!(edit("my second edit, longer", saved), b"my second edit, longer", "{kind:?}");
+        assert!(w.conflicts.lock().unwrap().is_empty(), "{kind:?}: {:?}", w.conflicts.lock().unwrap());
+
+        let saved = w.saved.lock().unwrap().last().unwrap().1.clone();
+        rt.block_on(put(&*fs, &theirs, b"someone else's work", &remote)).unwrap();
+        assert_eq!(edit("my third edit", saved), b"someone else's work", "{kind:?}: replaced without a yes");
+        assert_eq!(w.conflicts.lock().unwrap().len(), 1, "{kind:?}");
+
+        rt.block_on(async {
+            let names: Vec<String> = fs.list(&folder).await.unwrap().into_iter().map(|e| e.name).collect();
+            assert_eq!(names, ["page.html"], "{kind:?}");
+            fs.remove_recursive(&FileEntry { is_dir: true, ..FileEntry::new(&fs.home(), "edited") }).await.unwrap();
+            fs.close().await;
+        });
+    }
+}

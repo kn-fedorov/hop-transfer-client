@@ -7,6 +7,7 @@ import Observation
 final class AppModel {
     let servers: ServerLibrary
     let transfers: TransferCenter
+    let opened: OpenedFiles
     let keys: KeyLibrary
     let rules: RuleLibrary
     let tags: TagLibrary
@@ -28,11 +29,12 @@ final class AppModel {
     /// The browser window that asks the quit question.
     @ObservationIgnored weak var firstWindow: WindowModel?
 
-    init(servers: ServerLibrary, transfers: TransferCenter, keys: KeyLibrary, rules: RuleLibrary, tags: TagLibrary, log: LogStore,
+    init(servers: ServerLibrary, transfers: TransferCenter, opened: OpenedFiles, keys: KeyLibrary, rules: RuleLibrary, tags: TagLibrary, log: LogStore,
          prompts: Prompts, toasts: Toasts, preferences: Preferences, workspace: Workspace, connector: Connector, network: Network,
          lock: AppLock, savedData: SavedData, installation: Installation) {
         self.servers = servers
         self.transfers = transfers
+        self.opened = opened
         self.keys = keys
         self.rules = rules
         self.tags = tags
@@ -49,9 +51,11 @@ final class AppModel {
         transfers.isPrivate = lock.isLocked
         lock.changed = { locked in
             transfers.isPrivate = locked
-            if locked { workspace.closePanels() }
+            if locked { workspace.closePanels() } else { opened.start() }
         }
         applySettings()
+        // While Hop is locked, edits from last time wait until it isn't.
+        if !lock.isLocked { opened.start() }
         network.watch { [weak self] in self?.networkChanged(online: $0) }
     }
 
@@ -70,6 +74,7 @@ final class AppModel {
         let data = savedData
         try await Task.detached { try data.reset() }.value
         servers.reload()
+        opened.forgetAll()
         tags.removeServerTags()
         saveRules(Rule.starter)
         toasts.dismissAll()

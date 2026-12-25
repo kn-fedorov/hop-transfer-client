@@ -115,7 +115,8 @@ struct MacWorkspace: Workspace {
 
     nonisolated private static let opened = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0].appendingPathComponent("Hop/Opened")
 
-    /// Deletes copies of server files opened more than a week ago.
+    /// Deletes what was left here more than a week ago: files on their way between servers, and
+    /// copies Hop 0.1 opened. Files opened since are in `MacOpenedCopies`.
     static func clearOldOpenedFiles(in folder: URL = opened, now: Date = Date()) {
         let copies = try? FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: [.contentModificationDateKey])
         for copy in copies ?? [] {

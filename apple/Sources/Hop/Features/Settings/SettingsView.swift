@@ -275,6 +275,7 @@ struct TransferSettings: View {
     @AppStorage(Pref.downloadLimitMB) private var downloadMB = 20
     @AppStorage(Pref.keepDates) private var keepDates = true
     @AppStorage(Pref.notifyWhenDone) private var notify = true
+    @AppStorage(Pref.uploadEdits) private var uploadEdits = true
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
@@ -283,6 +284,10 @@ struct TransferSettings: View {
             SettingRow(title: "Default action", hint: "Ask shows the comparison each time") {
                 Seg(selection: $conflict, options: [.init(value: "ask", title: "Ask"), .init(value: "replace", title: "Replace"),
                                                     .init(value: "skip", title: "Skip"), .init(value: "keepBoth", title: "Keep both")])
+            }
+            SettingsSection("Files you open from a server")
+            SettingRow(title: "Upload changes when you save", hint: "When off, your changes stay on this Mac") {
+                DSSwitch("Upload changes when you save", isOn: $uploadEdits)
             }
             SettingsSection("Speed")
             SettingRow(title: "Transfers at the same time", hint: "More is faster on good connections") {

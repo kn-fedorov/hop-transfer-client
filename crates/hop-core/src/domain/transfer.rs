@@ -2,6 +2,7 @@
 
 use std::time::Duration;
 
+use super::file::FileEntry;
 use super::naming::skip_matches;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
@@ -72,6 +73,9 @@ pub struct TransferConflict {
     pub target_modified: Option<i64>,
     /// How many clashes this transfer has found so far, this one included.
     pub count: u64,
+    /// The source is an edited copy of the target, which changed since it was opened. The
+    /// answers are then `Replace` and `Skip`; anything but `Replace` leaves the target alone.
+    pub changed_since_opened: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Record)]
@@ -155,6 +159,9 @@ pub fn retry_wait(tries: usize, got_somewhere: bool) -> Option<Duration> {
 #[uniffi::export(with_foreign)]
 pub trait TransferObserver: Send + Sync {
     fn on_update(&self, update: TransferUpdate);
+    /// An edited file is on the server, and this is what it looks like there now. Comes before
+    /// the transfer's last update; an edited file that was left out never gets one.
+    fn on_saved(&self, transfer_id: u64, file: FileEntry);
     /// Called from a worker thread when `ConflictPolicy::Ask` meets a clash; may block until answered.
     fn on_conflict(&self, conflict: TransferConflict) -> ConflictReply;
 }
