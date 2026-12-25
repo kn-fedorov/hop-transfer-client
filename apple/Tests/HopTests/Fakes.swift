@@ -99,10 +99,20 @@ final class FakeConnection: ConnectionProtocol, @unchecked Sendable {
         try note("chmod \(entry.name) \(String(mode, radix: 8))")
         if let chmodError { throw chmodError }
     }
-    @Locked var inside = PermissionReport(done: 5, failed: 0, links: 0, reason: nil)
-    func setPermissionsInside(folder: FileEntry, folders: UInt32, files: UInt32) async throws -> PermissionReport {
-        try note("chmod inside \(folder.name) \(String(folders, radix: 8)) \(String(files, radix: 8))")
+    @Locked var inside = PermissionReport(done: 5, failed: 0, links: 0, reason: nil, stopped: false, total: 5)
+    /// So many items inside, one after another, for as long as the watcher lets it.
+    @Locked var slowly: UInt64? = nil
+    func setPermissionsInside(folder: FileEntry, to: PermissionsInside, watcher: PermissionWatcher) async throws -> PermissionReport {
+        try note("chmod inside \(folder.name) \(String(to.folders, radix: 8)) \(String(to.files, radix: 8)) \(String(to.keptInFiles, radix: 8))")
         if let chmodError { throw chmodError }
+        if let slowly {
+            for n in 0..<slowly {
+                if !watcher.goesOn(progress: PermissionProgress(done: n, failed: 0, found: slowly, foundAll: true)) {
+                    return PermissionReport(done: n, failed: 0, links: 0, reason: nil, stopped: true, total: slowly)
+                }
+                try await Task.sleep(for: .milliseconds(20))
+            }
+        }
         return inside
     }
     func site() -> Site { to }

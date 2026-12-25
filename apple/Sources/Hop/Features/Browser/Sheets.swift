@@ -583,9 +583,9 @@ struct PermissionsSheet: View {
     let items: [FileEntry]
     let place: String
     /// The permissions, and those for files when everything inside gets them too.
-    let commit: (UInt32, UInt32?) -> Void
+    let commit: (UInt32, FilePermissions?) -> Void
     @State private var mode: UInt32 = 0o644
-    @State private var files: UInt32 = 0o644
+    @State private var files = FilePermissions(besideFolders: 0o755)
     @State var everything = false
 
     var body: some View {
@@ -597,8 +597,9 @@ struct PermissionsSheet: View {
             table($mode)
             if everything {
                 Text("Files").font(.name)
-                table($files)
-                Text("Links are left alone, with what they lead to.").font(.detail).foregroundStyle(DS.muted)
+                table(Binding(get: { files.mode }, set: { files.set($0) }), files: $files)
+                Text(files.kept == 0 ? "Links are left alone, with what they lead to."
+                                     : "A dash leaves Run as each file has it. Links are left alone, with what they lead to.").font(.detail).foregroundStyle(DS.muted)
             }
         } actions: {
             Button("Cancel") { dismiss() }.buttonStyle(.bordered).keyboardShortcut(.cancelAction)
@@ -608,19 +609,22 @@ struct PermissionsSheet: View {
             // With both, the table starts out as the one for folders.
             let first = items.first { $0.isDir } ?? items.first
             mode = (first?.permissions ?? (first?.isDir == true ? 0o755 : 0o644)) & PermissionNumber.bits
-            files = PermissionNumber.forFiles(mode)
+            files = FilePermissions(besideFolders: mode)
         }
     }
 
     private var hasFolder: Bool { items.contains { $0.isDir && !$0.isSymlink } }
 
     @ViewBuilder
-    private func table(_ mode: Binding<UInt32>) -> some View {
-        PermissionTable(mode: mode).font(.plain)
+    private func table(_ mode: Binding<UInt32>, files: Binding<FilePermissions>? = nil) -> some View {
+        PermissionTable(mode: mode, files: files).font(.plain)
         HStack(spacing: 8) {
             Text("Number").font(.plain).foregroundStyle(DS.muted)
             PermissionNumberField(mode: mode)
-            Text(Format.permissions(mode.wrappedValue)).font(.code).foregroundStyle(DS.muted)
+            // Letters would say that nobody can run them.
+            if files == nil || files?.wrappedValue.kept == 0 {
+                Text(Format.permissions(mode.wrappedValue)).font(.code).foregroundStyle(DS.muted)
+            }
         }
     }
 

@@ -74,21 +74,65 @@ struct PermissionTests {
     }
 
     @Test func everythingInsideFolders() async {
-        #expect([0o755, 0o700, 0o644, 0o777].map(PermissionNumber.forFiles) == [0o644, 0o600, 0o644, 0o666])
         var link = item("l", 0o755)
         link.isSymlink = true
         let items = [file("/home/d", dir: true), file("/home/d/x"), item("a", 0o4755), link], (p, c) = await pane(items)
-        await p.setPermissions(items, mode: 0o750, filesInside: 0o640)
-        #expect(c.calls.filter { $0.hasPrefix("chmod") } == ["chmod inside d 750 640", "chmod a 4640"], "links are left alone")
+        await p.setPermissions(items, mode: 0o750, filesInside: FilePermissions(mode: 0o640, kept: 0))
+        #expect(c.calls.filter { $0.hasPrefix("chmod") } == ["chmod inside d 750 640 0", "chmod a 4640"], "links are left alone")
         #expect(p.error == nil)
 
-        c.inside = PermissionReport(done: 3, failed: 2, links: 1, reason: "denied")
-        await p.setPermissions(items, mode: 0o750, filesInside: 0o640)
+        c.inside = PermissionReport(done: 3, failed: 2, links: 1, reason: "denied", stopped: false, total: 5)
+        await p.setPermissions(items, mode: 0o750, filesInside: FilePermissions(mode: 0o640, kept: 0))
         await eventually("listed") { !p.loading }
         #expect(p.error == "Couldn’t change permissions of 2 of 6 items. denied")
         c.chmodError = .Connection(message: "Only 1 of 5 items were changed. gone")
-        await p.setPermissions(items, mode: 0o750, filesInside: 0o640)
+        await p.setPermissions(items, mode: 0o750, filesInside: FilePermissions(mode: 0o640, kept: 0))
         #expect(p.error?.contains("Only 1 of 5") == true)
+    }
+
+    @Test func filesKeepRunUntilItIsChanged() async {
+        var files = FilePermissions(besideFolders: 0o755)
+        #expect(files == FilePermissions(mode: 0o644, kept: 0o111))
+        #expect(files.mode(for: item("run.sh", 0o4755)) == 0o4755 && files.mode(for: item("plain", 0o600)) == 0o644)
+        #expect(files.mode(for: file("/home/unknown")) == nil)
+        files.set(0o600)
+        #expect(files.kept == 0o111, "a number without Run in it leaves Run alone")
+        files.set(0o700)
+        #expect(files == FilePermissions(mode: 0o700, kept: 0o011))
+        for (mode, kept) in [(0o710, 0o001), (0o700, 0o001), (0o700, 0o011)] as [(UInt32, UInt32)] {
+            files.cycle(0o010)
+            #expect(files == FilePermissions(mode: mode, kept: kept), "on, off, and left alone again")
+        }
+
+        let items = [file("/home/d", dir: true), item("run.sh", 0o755), item("plain", 0o600)], (p, c) = await pane(items)
+        await p.setPermissions(items, mode: 0o755, filesInside: FilePermissions(besideFolders: 0o755))
+        #expect(changes(c) == ["chmod inside d 755 644 111", "chmod run.sh 755", "chmod plain 644"])
+    }
+
+    @Test func stoppingHalfway() async throws {
+        let t = TestApp(), items = [file("/home/d", dir: true), file("/home/e", dir: true)]
+        let c = FakeConnection(server("s"), ["/home": items]), p = PaneModel(app: t.app, connection: c)
+        p.refresh()
+        await eventually("listed") { !p.loading }
+        c.slowly = 1000
+        let change = p.changePermissions([items[0]], mode: 0o755, filesInside: FilePermissions(besideFolders: 0o755))
+        await eventually("shown") { (p.permissionRun?.fraction ?? 0) > 0 }
+        let run = try #require(p.permissionRun)
+        #expect(run.text.hasPrefix("Changing permissions in “d”: ") && run.text.hasSuffix(" of 1000"))
+        run.stop()
+        #expect(run.text == "Stopping…")
+        #expect(await change.value)
+        let told = try #require(t.app.toasts.all.last)
+        #expect(told.title == "Stopped changing permissions" && told.detail.hasSuffix(" of 1000 items were changed."), "\(told.detail)")
+        #expect(p.permissionRun == nil && p.error == nil)
+
+        // Of two folders, the second isn't started any more.
+        let both = p.changePermissions(items, mode: 0o755, filesInside: FilePermissions(besideFolders: 0o755))
+        await eventually("shown again") { p.permissionRun != nil }
+        p.permissionRun?.stop()
+        _ = await both.value
+        #expect(changes(c).filter { $0.contains("inside e") }.isEmpty)
+        #expect(t.app.toasts.all.last?.detail.contains(" of ") == false, "what is in the second isn't known")
     }
 
     @Test func quickLocations() async {

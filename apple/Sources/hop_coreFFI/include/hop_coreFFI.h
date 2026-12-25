@@ -243,6 +243,13 @@ typedef void (*UniffiForeignFutureCompleteVoid)(uint64_t, UniffiForeignFutureRes
     );
 
 #endif
+#ifndef UNIFFI_FFIDEF_CALLBACK_INTERFACE_PERMISSION_WATCHER_METHOD0
+#define UNIFFI_FFIDEF_CALLBACK_INTERFACE_PERMISSION_WATCHER_METHOD0
+typedef void (*UniffiCallbackInterfacePermissionWatcherMethod0)(uint64_t, RustBuffer, int8_t* _Nonnull, 
+        RustCallStatus *_Nonnull uniffiCallStatus
+    );
+
+#endif
 #ifndef UNIFFI_FFIDEF_CALLBACK_INTERFACE_DRIFT_SETTINGS_METHOD0
 #define UNIFFI_FFIDEF_CALLBACK_INTERFACE_DRIFT_SETTINGS_METHOD0
 typedef void (*UniffiCallbackInterfaceDriftSettingsMethod0)(uint64_t, int8_t* _Nonnull, 
@@ -312,6 +319,15 @@ typedef void (*UniffiCallbackInterfaceTransferObserverMethod3)(uint64_t, uint64_
     );
 
 #endif
+#ifndef UNIFFI_FFIDEF_V_TABLE_CALLBACK_INTERFACE_PERMISSION_WATCHER
+#define UNIFFI_FFIDEF_V_TABLE_CALLBACK_INTERFACE_PERMISSION_WATCHER
+typedef struct UniffiVTableCallbackInterfacePermissionWatcher {
+    UniffiCallbackInterfaceFree _Nonnull uniffiFree;
+    UniffiCallbackInterfaceClone _Nonnull uniffiClone;
+    UniffiCallbackInterfacePermissionWatcherMethod0 _Nonnull goesOn;
+} UniffiVTableCallbackInterfacePermissionWatcher;
+
+#endif
 #ifndef UNIFFI_FFIDEF_V_TABLE_CALLBACK_INTERFACE_DRIFT_SETTINGS
 #define UNIFFI_FFIDEF_V_TABLE_CALLBACK_INTERFACE_DRIFT_SETTINGS
 typedef struct UniffiVTableCallbackInterfaceDriftSettings {
@@ -345,6 +361,26 @@ typedef struct UniffiVTableCallbackInterfaceTransferObserver {
     UniffiCallbackInterfaceTransferObserverMethod3 _Nonnull onAccessLost;
 } UniffiVTableCallbackInterfaceTransferObserver;
 
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_HOP_CORE_FN_CLONE_PERMISSIONWATCHER
+#define UNIFFI_FFIDEF_UNIFFI_HOP_CORE_FN_CLONE_PERMISSIONWATCHER
+uint64_t uniffi_hop_core_fn_clone_permissionwatcher(uint64_t handle, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_HOP_CORE_FN_FREE_PERMISSIONWATCHER
+#define UNIFFI_FFIDEF_UNIFFI_HOP_CORE_FN_FREE_PERMISSIONWATCHER
+void uniffi_hop_core_fn_free_permissionwatcher(uint64_t handle, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_HOP_CORE_FN_INIT_CALLBACK_VTABLE_PERMISSIONWATCHER
+#define UNIFFI_FFIDEF_UNIFFI_HOP_CORE_FN_INIT_CALLBACK_VTABLE_PERMISSIONWATCHER
+void uniffi_hop_core_fn_init_callback_vtable_permissionwatcher(const UniffiVTableCallbackInterfacePermissionWatcher* _Nonnull vtable
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_HOP_CORE_FN_METHOD_PERMISSIONWATCHER_GOES_ON
+#define UNIFFI_FFIDEF_UNIFFI_HOP_CORE_FN_METHOD_PERMISSIONWATCHER_GOES_ON
+int8_t uniffi_hop_core_fn_method_permissionwatcher_goes_on(uint64_t ptr, RustBuffer progress, RustCallStatus *_Nonnull out_status
+);
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_HOP_CORE_FN_CLONE_DRIFTSETTINGS
 #define UNIFFI_FFIDEF_UNIFFI_HOP_CORE_FN_CLONE_DRIFTSETTINGS
@@ -523,7 +559,7 @@ uint64_t uniffi_hop_core_fn_method_connection_set_permissions(uint64_t ptr, Rust
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_HOP_CORE_FN_METHOD_CONNECTION_SET_PERMISSIONS_INSIDE
 #define UNIFFI_FFIDEF_UNIFFI_HOP_CORE_FN_METHOD_CONNECTION_SET_PERMISSIONS_INSIDE
-uint64_t uniffi_hop_core_fn_method_connection_set_permissions_inside(uint64_t ptr, RustBuffer folder, uint32_t folders, uint32_t files
+uint64_t uniffi_hop_core_fn_method_connection_set_permissions_inside(uint64_t ptr, RustBuffer folder, RustBuffer to, uint64_t watcher
 );
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_HOP_CORE_FN_METHOD_CONNECTION_SITE
@@ -1220,6 +1256,12 @@ uint16_t uniffi_hop_core_checksum_func_set_passcode(void
 #ifndef UNIFFI_FFIDEF_UNIFFI_HOP_CORE_CHECKSUM_FUNC_TRY_PASSCODE
 #define UNIFFI_FFIDEF_UNIFFI_HOP_CORE_CHECKSUM_FUNC_TRY_PASSCODE
 uint16_t uniffi_hop_core_checksum_func_try_passcode(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_HOP_CORE_CHECKSUM_METHOD_PERMISSIONWATCHER_GOES_ON
+#define UNIFFI_FFIDEF_UNIFFI_HOP_CORE_CHECKSUM_METHOD_PERMISSIONWATCHER_GOES_ON
+uint16_t uniffi_hop_core_checksum_method_permissionwatcher_goes_on(void
     
 );
 #endif

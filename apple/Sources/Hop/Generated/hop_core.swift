@@ -657,10 +657,10 @@ public protocol ConnectionProtocol: AnyObject, Sendable {
     func setPermissions(entry: FileEntry, mode: UInt32) async throws 
     
     /**
-     * Sets the permission bits (0o777) of a folder and of everything in it, `files` for the files.
-     * Links are left alone. The report says how many items failed.
+     * Sets the permission bits (0o777) of a folder and of everything in it. Links are left alone.
+     * The report says how many items failed. The watcher is called from a worker thread.
      */
-    func setPermissionsInside(folder: FileEntry, folders: UInt32, files: UInt32) async throws  -> PermissionReport
+    func setPermissionsInside(folder: FileEntry, to: PermissionsInside, watcher: PermissionWatcher) async throws  -> PermissionReport
     
     func site()  -> Site
     
@@ -961,16 +961,16 @@ open func setPermissions(entry: FileEntry, mode: UInt32)async throws   {
 }
     
     /**
-     * Sets the permission bits (0o777) of a folder and of everything in it, `files` for the files.
-     * Links are left alone. The report says how many items failed.
+     * Sets the permission bits (0o777) of a folder and of everything in it. Links are left alone.
+     * The report says how many items failed. The watcher is called from a worker thread.
      */
-open func setPermissionsInside(folder: FileEntry, folders: UInt32, files: UInt32)async throws  -> PermissionReport  {
+open func setPermissionsInside(folder: FileEntry, to: PermissionsInside, watcher: PermissionWatcher)async throws  -> PermissionReport  {
     return
         try  await uniffiRustCallAsync(
             rustFutureFunc: {
                 uniffi_hop_core_fn_method_connection_set_permissions_inside(
                     self.uniffiCloneHandle(),
-                    FfiConverterTypeFileEntry_lower(folder),FfiConverterUInt32.lower(folders),FfiConverterUInt32.lower(files)
+                    FfiConverterTypeFileEntry_lower(folder),FfiConverterTypePermissionsInside_lower(to),FfiConverterTypePermissionWatcher_lower(watcher)
                 )
             },
             pollFunc: ffi_hop_core_rust_future_poll_rust_buffer,
@@ -1624,6 +1624,216 @@ public func FfiConverterTypeHostKeyVerifier_lift(_ handle: UInt64) throws -> Hos
 #endif
 public func FfiConverterTypeHostKeyVerifier_lower(_ value: HostKeyVerifier) -> UInt64 {
     return FfiConverterTypeHostKeyVerifier.lower(value)
+}
+
+
+
+
+
+
+/**
+ * Is told before every step.
+ */
+public protocol PermissionWatcher: AnyObject, Sendable {
+    
+    /**
+     * False stops it. What is under way at that moment is still finished.
+     */
+    func goesOn(progress: PermissionProgress)  -> Bool
+    
+}
+/**
+ * Is told before every step.
+ */
+open class PermissionWatcherImpl: PermissionWatcher, @unchecked Sendable {
+    fileprivate let handle: UInt64
+
+    /// Used to instantiate a [FFIObject] without an actual handle, for fakes in tests, mostly.
+#if swift(>=5.8)
+    @_documentation(visibility: private)
+#endif
+    public struct NoHandle {
+        public init() {}
+    }
+
+    // TODO: We'd like this to be `private` but for Swifty reasons,
+    // we can't implement `FfiConverter` without making this `required` and we can't
+    // make it `required` without making it `public`.
+#if swift(>=5.8)
+    @_documentation(visibility: private)
+#endif
+    required public init(unsafeFromHandle handle: UInt64) {
+        self.handle = handle
+    }
+
+    // This constructor can be used to instantiate a fake object.
+    // - Parameter noHandle: Placeholder value so we can have a constructor separate from the default empty one that may be implemented for classes extending [FFIObject].
+    //
+    // - Warning:
+    //     Any object instantiated with this constructor cannot be passed to an actual Rust-backed object. Since there isn't a backing handle the FFI lower functions will crash.
+#if swift(>=5.8)
+    @_documentation(visibility: private)
+#endif
+    public init(noHandle: NoHandle) {
+        self.handle = 0
+    }
+
+#if swift(>=5.8)
+    @_documentation(visibility: private)
+#endif
+    public func uniffiCloneHandle() -> UInt64 {
+        return try! rustCall { uniffi_hop_core_fn_clone_permissionwatcher(self.handle, $0) }
+    }
+    // No primary constructor declared for this class.
+
+    deinit {
+        if handle == 0 {
+            // Mock objects have handle=0 don't try to free them
+            return
+        }
+
+        try! rustCall { uniffi_hop_core_fn_free_permissionwatcher(handle, $0) }
+    }
+
+    
+
+    
+    /**
+     * False stops it. What is under way at that moment is still finished.
+     */
+open func goesOn(progress: PermissionProgress) -> Bool  {
+    return try!  FfiConverterBool.lift(try! rustCall() {
+    uniffi_hop_core_fn_method_permissionwatcher_goes_on(
+            self.uniffiCloneHandle(),
+        FfiConverterTypePermissionProgress_lower(progress),$0
+    )
+})
+}
+    
+
+    
+}
+
+
+
+// Put the implementation in a struct so we don't pollute the top-level namespace
+fileprivate struct UniffiCallbackInterfacePermissionWatcher {
+
+    // Create the VTable using a series of closures.
+    // Swift automatically converts these into C callback functions.
+    //
+    // Store the vtable directly.
+    static let vtable: UniffiVTableCallbackInterfacePermissionWatcher = UniffiVTableCallbackInterfacePermissionWatcher(
+        uniffiFree: { (uniffiHandle: UInt64) -> () in
+            do {
+                try FfiConverterTypePermissionWatcher.handleMap.remove(handle: uniffiHandle)
+            } catch {
+                print("Uniffi callback interface PermissionWatcher: handle missing in uniffiFree")
+            }
+        },
+        uniffiClone: { (uniffiHandle: UInt64) -> UInt64 in
+            do {
+                return try FfiConverterTypePermissionWatcher.handleMap.clone(handle: uniffiHandle)
+            } catch {
+                fatalError("Uniffi callback interface PermissionWatcher: handle missing in uniffiClone")
+            }
+        },
+        goesOn: { (
+            uniffiHandle: UInt64,
+            progress: RustBuffer,
+            uniffiOutReturn: UnsafeMutablePointer<Int8>,
+            uniffiCallStatus: UnsafeMutablePointer<RustCallStatus>
+        ) in
+            let makeCall = {
+                () throws -> Bool in
+                guard let uniffiObj = try? FfiConverterTypePermissionWatcher.handleMap.get(handle: uniffiHandle) else {
+                    throw UniffiInternalError.unexpectedStaleHandle
+                }
+                return uniffiObj.goesOn(
+                     progress: try FfiConverterTypePermissionProgress_lift(progress)
+                )
+            }
+
+            
+            let writeReturn = { uniffiOutReturn.pointee = FfiConverterBool.lower($0) }
+            uniffiTraitInterfaceCall(
+                callStatus: uniffiCallStatus,
+                makeCall: makeCall,
+                writeReturn: writeReturn
+            )
+        }
+    )
+
+    // Rust stores this pointer for future callback invocations, so it must live
+    // for the process lifetime (not just for the init function call).
+    //
+    // `nonisolated(unsafe)` is needed under Swift 6 strict concurrency.
+    // This is safe because the pointee is initialized once during static init
+    // and never mutated by either side of the FFI.  Its fields are C function pointers.
+    nonisolated(unsafe) static let vtablePtr: UnsafePointer<UniffiVTableCallbackInterfacePermissionWatcher> = {
+        let ptr = UnsafeMutablePointer<UniffiVTableCallbackInterfacePermissionWatcher>.allocate(capacity: 1)
+        ptr.initialize(to: vtable)
+        return UnsafePointer(ptr)
+    }()
+}
+
+private func uniffiCallbackInitPermissionWatcher() {
+    uniffi_hop_core_fn_init_callback_vtable_permissionwatcher(UniffiCallbackInterfacePermissionWatcher.vtablePtr)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypePermissionWatcher: FfiConverter {
+    fileprivate static let handleMap = UniffiHandleMap<PermissionWatcher>()
+
+    typealias FfiType = UInt64
+    typealias SwiftType = PermissionWatcher
+
+    public static func lift(_ handle: UInt64) throws -> PermissionWatcher {
+        if ((handle & 1) == 0) {
+            // Rust-generated handle, construct a new class that uses the handle to implement the
+            // interface
+            return PermissionWatcherImpl(unsafeFromHandle: handle)
+        } else {
+            // Swift-generated handle, get the object from the handle map
+            return try handleMap.remove(handle: handle)
+        }
+    }
+
+    public static func lower(_ value: PermissionWatcher) -> UInt64 {
+         if let rustImpl = value as? PermissionWatcherImpl {
+             // Rust-implemented object.  Clone the handle and return it
+            return rustImpl.uniffiCloneHandle()
+         } else {
+            // Swift object, generate a new vtable handle and return that.
+            return handleMap.insert(obj: value)
+         }
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> PermissionWatcher {
+        let handle: UInt64 = try readInt(&buf)
+        return try lift(handle)
+    }
+
+    public static func write(_ value: PermissionWatcher, into buf: inout [UInt8]) {
+        writeInt(&buf, lower(value))
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypePermissionWatcher_lift(_ handle: UInt64) throws -> PermissionWatcher {
+    return try FfiConverterTypePermissionWatcher.lift(handle)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypePermissionWatcher_lower(_ value: PermissionWatcher) -> UInt64 {
+    return FfiConverterTypePermissionWatcher.lower(value)
 }
 
 
@@ -2813,7 +3023,78 @@ public func FfiConverterTypePasscodeRules_lower(_ value: PasscodeRules) -> RustB
 
 
 /**
- * How it went. Everything that could be changed was.
+ * How far it is.
+ */
+public struct PermissionProgress: Equatable, Hashable {
+    public var done: UInt64
+    public var failed: UInt64
+    /**
+     * Files and folders found, and whether those are all.
+     */
+    public var found: UInt64
+    public var foundAll: Bool
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(done: UInt64, failed: UInt64, 
+        /**
+         * Files and folders found, and whether those are all.
+         */found: UInt64, foundAll: Bool) {
+        self.done = done
+        self.failed = failed
+        self.found = found
+        self.foundAll = foundAll
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension PermissionProgress: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypePermissionProgress: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> PermissionProgress {
+        return
+            try PermissionProgress(
+                done: FfiConverterUInt64.read(from: &buf), 
+                failed: FfiConverterUInt64.read(from: &buf), 
+                found: FfiConverterUInt64.read(from: &buf), 
+                foundAll: FfiConverterBool.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: PermissionProgress, into buf: inout [UInt8]) {
+        FfiConverterUInt64.write(value.done, into: &buf)
+        FfiConverterUInt64.write(value.failed, into: &buf)
+        FfiConverterUInt64.write(value.found, into: &buf)
+        FfiConverterBool.write(value.foundAll, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypePermissionProgress_lift(_ buf: RustBuffer) throws -> PermissionProgress {
+    return try FfiConverterTypePermissionProgress.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypePermissionProgress_lower(_ value: PermissionProgress) -> RustBuffer {
+    return FfiConverterTypePermissionProgress.lower(value)
+}
+
+
+/**
+ * How it went. Everything that could be changed was, unless it was stopped.
  */
 public struct PermissionReport: Equatable, Hashable {
     /**
@@ -2832,6 +3113,14 @@ public struct PermissionReport: Equatable, Hashable {
      * Why the first one failed.
      */
     public var reason: String?
+    /**
+     * It was stopped before the end.
+     */
+    public var stopped: Bool
+    /**
+     * Files and folders there are. Nil when it was stopped before that was known.
+     */
+    public var total: UInt64?
 
     // Default memberwise initializers are never public by default, so we
     // declare one manually.
@@ -2847,11 +3136,19 @@ public struct PermissionReport: Equatable, Hashable {
          */links: UInt64, 
         /**
          * Why the first one failed.
-         */reason: String?) {
+         */reason: String?, 
+        /**
+         * It was stopped before the end.
+         */stopped: Bool, 
+        /**
+         * Files and folders there are. Nil when it was stopped before that was known.
+         */total: UInt64?) {
         self.done = done
         self.failed = failed
         self.links = links
         self.reason = reason
+        self.stopped = stopped
+        self.total = total
     }
 
     
@@ -2873,7 +3170,9 @@ public struct FfiConverterTypePermissionReport: FfiConverterRustBuffer {
                 done: FfiConverterUInt64.read(from: &buf), 
                 failed: FfiConverterUInt64.read(from: &buf), 
                 links: FfiConverterUInt64.read(from: &buf), 
-                reason: FfiConverterOptionString.read(from: &buf)
+                reason: FfiConverterOptionString.read(from: &buf), 
+                stopped: FfiConverterBool.read(from: &buf), 
+                total: FfiConverterOptionUInt64.read(from: &buf)
         )
     }
 
@@ -2882,6 +3181,8 @@ public struct FfiConverterTypePermissionReport: FfiConverterRustBuffer {
         FfiConverterUInt64.write(value.failed, into: &buf)
         FfiConverterUInt64.write(value.links, into: &buf)
         FfiConverterOptionString.write(value.reason, into: &buf)
+        FfiConverterBool.write(value.stopped, into: &buf)
+        FfiConverterOptionUInt64.write(value.total, into: &buf)
     }
 }
 
@@ -2898,6 +3199,73 @@ public func FfiConverterTypePermissionReport_lift(_ buf: RustBuffer) throws -> P
 #endif
 public func FfiConverterTypePermissionReport_lower(_ value: PermissionReport) -> RustBuffer {
     return FfiConverterTypePermissionReport.lower(value)
+}
+
+
+/**
+ * What everything inside a folder gets.
+ */
+public struct PermissionsInside: Equatable, Hashable {
+    public var folders: UInt32
+    public var files: UInt32
+    /**
+     * Bits every file keeps as it has them, whatever `files` says.
+     */
+    public var keptInFiles: UInt32
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(folders: UInt32, files: UInt32, 
+        /**
+         * Bits every file keeps as it has them, whatever `files` says.
+         */keptInFiles: UInt32) {
+        self.folders = folders
+        self.files = files
+        self.keptInFiles = keptInFiles
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension PermissionsInside: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypePermissionsInside: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> PermissionsInside {
+        return
+            try PermissionsInside(
+                folders: FfiConverterUInt32.read(from: &buf), 
+                files: FfiConverterUInt32.read(from: &buf), 
+                keptInFiles: FfiConverterUInt32.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: PermissionsInside, into buf: inout [UInt8]) {
+        FfiConverterUInt32.write(value.folders, into: &buf)
+        FfiConverterUInt32.write(value.files, into: &buf)
+        FfiConverterUInt32.write(value.keptInFiles, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypePermissionsInside_lift(_ buf: RustBuffer) throws -> PermissionsInside {
+    return try FfiConverterTypePermissionsInside.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypePermissionsInside_lower(_ value: PermissionsInside) -> RustBuffer {
+    return FfiConverterTypePermissionsInside.lower(value)
 }
 
 
@@ -5864,6 +6232,9 @@ private let initializationResult: InitializationResult = {
     if (uniffi_hop_core_checksum_func_try_passcode() != 57979) {
         return InitializationResult.apiChecksumMismatch
     }
+    if (uniffi_hop_core_checksum_method_permissionwatcher_goes_on() != 44479) {
+        return InitializationResult.apiChecksumMismatch
+    }
     if (uniffi_hop_core_checksum_method_driftsettings_drift_is_running() != 53462) {
         return InitializationResult.apiChecksumMismatch
     }
@@ -5936,7 +6307,7 @@ private let initializationResult: InitializationResult = {
     if (uniffi_hop_core_checksum_method_connection_set_permissions() != 7486) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_hop_core_checksum_method_connection_set_permissions_inside() != 7856) {
+    if (uniffi_hop_core_checksum_method_connection_set_permissions_inside() != 25558) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_hop_core_checksum_method_connection_site() != 61287) {
@@ -6008,6 +6379,7 @@ private let initializationResult: InitializationResult = {
 
     uniffiCallbackInitDriftSettings()
     uniffiCallbackInitHostKeyVerifier()
+    uniffiCallbackInitPermissionWatcher()
     uniffiCallbackInitTransferObserver()
     return InitializationResult.ok
 }()

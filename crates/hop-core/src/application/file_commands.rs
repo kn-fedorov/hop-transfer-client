@@ -4,7 +4,7 @@ use std::collections::HashSet;
 use std::sync::Arc;
 
 use super::copies::{copy_attrs, share_too};
-use super::permissions::{self, PermissionReport};
+use super::permissions::{self, PermissionReport, PermissionWatcher, PermissionsInside};
 use crate::domain::error::{HopError, Result};
 use crate::domain::file::{at_once, FileEntry, FileSystem, Resume};
 use crate::domain::local_disk::LocalDisk;
@@ -80,8 +80,8 @@ impl FileCommands {
 
     /// Sets the permissions of a folder and everything in it, files apart from folders. Links
     /// aren't followed.
-    pub async fn set_permissions_inside(&self, folder: &FileEntry, folders: u32, files: u32) -> Result<PermissionReport> {
-        permissions::set_inside(self.fs.as_ref(), folder, folders, files).await
+    pub async fn set_permissions_inside(&self, folder: &FileEntry, to: PermissionsInside, watcher: &dyn PermissionWatcher) -> Result<PermissionReport> {
+        permissions::set_inside(self.fs.as_ref(), folder, to, watcher).await
     }
 
     /// Makes a copy next to the original, named like "index 2.html". Returns its path.

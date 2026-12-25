@@ -340,14 +340,17 @@ final class PaneModel {
         if !made.isEmpty { selection = Set(made) }
     }
 
+    /// Permissions being given to everything inside folders, once that takes a moment.
+    private(set) var permissionRun: PermissionRun?
+
     /// With `filesInside`, everything in the folders changes too: folders get `mode`, files that.
-    func setPermissions(_ items: [FileEntry], mode: UInt32, filesInside: UInt32? = nil) async {
+    func setPermissions(_ items: [FileEntry], mode: UInt32, filesInside: FilePermissions? = nil) async {
         _ = await changePermissions(items, mode: mode, filesInside: filesInside).value
     }
 
     /// Starts once every change asked for before it is done. Its value is whether it worked.
     @discardableResult
-    func changePermissions(_ items: [FileEntry], mode: UInt32, filesInside: UInt32? = nil) -> Task<Bool, Never> {
+    func changePermissions(_ items: [FileEntry], mode: UInt32, filesInside: FilePermissions? = nil) -> Task<Bool, Never> {
         let before = permissionChange
         pendingChanges += 1
         let change = Task {
@@ -377,23 +380,44 @@ final class PaneModel {
     }
 
     /// Goes on after a failure, and then says how many there were.
-    private func writePermissions(inside items: [FileEntry], folders: UInt32, files: UInt32) async -> Bool {
+    private func writePermissions(inside items: [FileEntry], folders: UInt32, files: FilePermissions) async -> Bool {
         // What is inside a folder is changed with it.
         let items = items.filter { item in !items.contains { $0.isDir && !$0.isSymlink && $0.path != item.path && FilePath.contains($0.path, item.path) } }
-        var all = PermissionReport(done: 0, failed: 0, links: 0, reason: nil), lost: String?
+        var all = PermissionReport(done: 0, failed: 0, links: 0, reason: nil, stopped: false, total: 0), lost: String?
+        let run = PermissionRun(), to = PermissionsInside(folders: folders, files: files.mode, keptInFiles: files.kept)
+        // Not for the blink of an eye that a small folder takes.
+        let showing = Task {
+            try await Task.sleep(for: .milliseconds(400))
+            permissionRun = run
+        }
+        defer {
+            showing.cancel()
+            permissionRun = nil
+        }
         for item in items {
+            if run.watcher.isStopped {
+                // How much is in the rest isn't known.
+                (all.stopped, all.total) = (true, nil)
+                break
+            }
             if item.isSymlink { all.links += 1; continue }
             do {
                 if item.isDir {
-                    let report = try await connection.setPermissionsInside(folder: item, folders: folders, files: files)
+                    run.enter(item.name, before: (all.done, all.failed))
+                    let report = try await connection.setPermissionsInside(folder: item, to: to, watcher: run.watcher)
                     all.done += report.done
                     all.failed += report.failed
                     all.links += report.links
                     all.reason = all.reason ?? report.reason
+                    all.stopped = report.stopped
+                    all.total = all.total.flatMap { sum in report.total.map { sum + $0 } }
                 } else {
-                    let own = (item.permissions ?? 0) & ~PermissionNumber.bits
-                    try await connection.setPermissions(entry: item, mode: own | files & PermissionNumber.bits)
+                    guard let mode = files.mode(for: item) else {
+                        throw HopError.Local(message: "The server doesn’t say who can run “\(item.name)”, so Hop can’t leave that as it is.")
+                    }
+                    try await connection.setPermissions(entry: item, mode: mode)
                     all.done += 1
+                    all.total = all.total.map { $0 + 1 }
                 }
             } catch where error.isConnectionLost {
                 onConnectionLost?()
@@ -401,17 +425,27 @@ final class PaneModel {
                 break
             } catch {
                 all.failed += 1
+                all.total = all.total.map { $0 + 1 }
                 all.reason = all.reason ?? describe(error)
             }
         }
         let failure = lost ?? (all.failed == 0 ? nil
-            : "Couldn’t change permissions of \(all.failed) of \(all.done + all.failed) items. \(all.reason ?? "")")
-        if let failure { error = failure } else {
+            : "\(all.stopped ? "Stopped. \(Self.changed(all)) " : "")Couldn’t change permissions of \(all.failed) of \(all.done + all.failed) items. \(all.reason ?? "")")
+        if let failure { error = failure } else if all.stopped {
+            app.toasts.show(.info, "Stopped changing permissions", Self.changed(all))
+        } else {
             let links = all.links == 0 ? "" : all.links == 1 ? ". 1 link was left alone" : ". \(all.links) links were left alone"
             app.toasts.show(.ok, "Permissions changed", "\(all.done == 1 ? "1 item" : "\(all.done) items") on \(isLocal ? "this Mac" : site.displayName)\(links)")
         }
         refresh(keepingError: failure != nil)
         return failure == nil
+    }
+
+    /// "40 of 102 items were changed."
+    private static func changed(_ all: PermissionReport) -> String {
+        if all.done == 0 { return "Nothing was changed." }
+        if let total = all.total { return "\(all.done) of \(total) items \(all.done == 1 ? "was" : "were") changed." }
+        return all.done == 1 ? "1 item was changed." : "\(all.done) items were changed."
     }
 
     /// Local items go to the Trash; remote items are deleted permanently.
