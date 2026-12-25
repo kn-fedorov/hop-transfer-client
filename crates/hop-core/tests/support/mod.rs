@@ -180,8 +180,16 @@ impl FileSystem for MemoryFs {
     async fn rename(&self, from: &str, to: &str) -> Result<()> {
         let mut files = self.0.files.lock().unwrap();
         let n = files.remove(from).ok_or_else(|| HopError::remote("no such file"))?;
+        let inside: Vec<String> = files.keys().filter(|k| k.starts_with(&format!("{from}/"))).cloned().collect();
+        for k in inside {
+            let n = files.remove(&k).unwrap();
+            files.insert(format!("{to}{}", &k[from.len()..]), n);
+        }
         files.insert(to.into(), n);
         Ok(())
+    }
+    fn stores_objects(&self) -> bool {
+        self.0.copies.load(SeqCst)
     }
     fn moves_slowly(&self, e: &FileEntry) -> bool {
         self.0.copies.load(SeqCst) && e.is_dir

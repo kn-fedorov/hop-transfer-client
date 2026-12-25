@@ -14,7 +14,7 @@ final class TransferCenter {
     @ObservationIgnored private var openWhenDone: [UInt64: Opening] = [:]
     /// Uploads of edited files: transfer id to the copy on this Mac. Kept after a failure too.
     @ObservationIgnored private var edits: [UInt64: String] = [:]
-    /// Edited files that reached their server, until the transfer's last update.
+    /// Edited files that reached their server, and finished duplicates, until the transfer's last update.
     @ObservationIgnored private var savedEdits: [UInt64: FileEntry] = [:]
     /// Moves on a server: what goes where. Kept after a failure too.
     @ObservationIgnored private var moves: [UInt64: Move] = [:]
@@ -97,7 +97,12 @@ final class TransferCenter {
         return id
     }
 
-    /// The same, and returns when it is done.
+    /// Copies something next to the original. The engine deletes a copy that isn't finished.
+    func duplicate(_ entry: FileEntry, on site: Site, secret: String?) {
+        _ = queue.duplicate(site: site, secret: secret, entry: entry)
+    }
+
+    /// The same as `move`, and returns when it is done.
     func finishMove(_ entry: FileEntry, to path: String, on site: Site, secret: String?) async throws {
         try await waitForTransfer(move(entry, to: path, on: site, secret: secret))
     }
@@ -253,6 +258,7 @@ final class TransferCenter {
             return
         }
         if let move = moves[t.id], movedOrStopped(t, move) { return }
+        if t.direction == .duplicate, duplicated(t) { return }
         let folder = (t.destination as NSString).lastPathComponent
         let files = t.filesTotal == 1 ? "1 file" : "\(t.filesDone) files"
         switch t.state {
@@ -289,6 +295,21 @@ final class TransferCenter {
         case .cancelled:
             toasts.show(.info, "Stopped moving “\(t.name)”", "Nothing is lost, but some of it may be in both places now.",
                         action: Toast.Action(title: "Finish") { [weak self] in self?.retry(t) })
+        default:
+            return false
+        }
+        return true
+    }
+
+    private func duplicated(_ t: TransferUpdate) -> Bool {
+        let copy = savedEdits.removeValue(forKey: t.id)
+        switch t.state {
+        case .done:
+            let detail = copy.map { "“\(t.name)” to “\($0.name)”" } ?? "“\(t.name)”"
+            toasts.show(.ok, "Duplicate complete", detail)
+            notifier.notify("Duplicate complete", isPrivate ? "1 item" : detail)
+        case .cancelled:
+            toasts.show(.info, "Stopped duplicating “\(t.name)”", "The unfinished copy was deleted.")
         default:
             return false
         }

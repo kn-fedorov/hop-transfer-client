@@ -1,6 +1,6 @@
 //! One running transfer: its counters, its answers to clashes, and the user's stop and pause.
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::collections::BTreeSet;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
@@ -9,7 +9,7 @@ use std::time::{Duration, Instant};
 use async_trait::async_trait;
 use tokio::sync::watch;
 
-use super::job::{Job, JobState};
+use super::job::{Job, JobState, Place};
 use super::limiter::Limiter;
 use crate::domain::error::{HopError, Result};
 use crate::domain::file::{FileEntry, FileSystem, FileVersion, Meter, Resume, Stored};
@@ -442,6 +442,46 @@ impl Tracker {
 
     pub fn has_copies(&self) -> bool {
         !self.state.lock().unwrap().copied.is_empty()
+    }
+
+    // Duplicates.
+
+    pub fn duplicate_place(&self) -> Option<Place> {
+        self.state.lock().unwrap().place.clone()
+    }
+
+    pub fn set_duplicate_place(&self, place: Place) {
+        self.state.lock().unwrap().place = Some(place);
+    }
+
+    /// The short-lived file on this computer that a file goes through; the same one on every try.
+    pub fn through(&self, key: &str) -> PathBuf {
+        self.state.lock().unwrap().through.entry(key.to_string()).or_insert_with(|| self.disk.temp_path()).clone()
+    }
+
+    pub fn has_fetched(&self, key: &str) -> bool {
+        self.state.lock().unwrap().fetched.contains(key)
+    }
+
+    pub fn fetched(&self, key: &str) {
+        self.state.lock().unwrap().fetched.insert(key.to_string());
+    }
+
+    pub fn all_through(&self) -> Vec<PathBuf> {
+        self.state.lock().unwrap().through.values().cloned().collect()
+    }
+
+    pub fn all_claimed(&self) -> Vec<String> {
+        self.state.lock().unwrap().claimed.iter().cloned().collect()
+    }
+
+    pub fn unfinished_uploads(&self) -> Vec<Resume> {
+        self.state.lock().unwrap().drop_remote_partials()
+    }
+
+    /// Forgets all that was done, so another try starts afresh.
+    pub fn forget_progress(&self) {
+        *self.state.lock().unwrap() = JobState::default();
     }
 
     pub async fn copy(self: &Arc<Self>, fs: &dyn FileSystem, item: &Stored, to: &str) -> Result<()> {

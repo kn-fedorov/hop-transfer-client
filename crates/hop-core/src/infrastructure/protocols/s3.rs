@@ -774,6 +774,10 @@ impl FileSystem for S3Fs {
         self.remove_stored(from).await
     }
 
+    fn stores_objects(&self) -> bool {
+        true
+    }
+
     fn moves_slowly(&self, entry: &FileEntry) -> bool {
         entry.is_dir || entry.size > COPY_AT_ONCE
     }

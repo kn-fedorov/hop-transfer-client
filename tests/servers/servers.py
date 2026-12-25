@@ -107,10 +107,16 @@ class HostileSftp(asyncssh.SFTPServer):
             yield asyncssh.SFTPName(name, attrs=asyncssh.SFTPAttrs(permissions=0o100644, size=4))
 
 
+class Sftp(asyncssh.SFTPServer):
+    def readlink(self, path):
+        """What the link says, like other servers. asyncssh looks a relative one up from the wrong folder."""
+        return os.readlink(self.map_path(path))
+
+
 def sftp_for(channel):
     if channel.get_extra_info("username") == "hostile":
         return HostileSftp(channel, chroot=folder("hostile"))
-    return asyncssh.SFTPServer(channel, chroot=folder("sftp"))
+    return Sftp(channel, chroot=folder("sftp"))
 
 
 async def sftp():

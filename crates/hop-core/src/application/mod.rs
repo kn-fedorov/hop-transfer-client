@@ -5,6 +5,7 @@
 //! world only through the domain's ports.
 
 pub mod commands;
+mod copies;
 pub mod file_commands;
 pub mod file_queries;
 pub mod move_from_drift;

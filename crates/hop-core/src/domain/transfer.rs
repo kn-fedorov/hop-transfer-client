@@ -11,6 +11,8 @@ pub enum TransferDirection {
     Download,
     /// From one place on the server to another.
     Move,
+    /// A copy next to the original.
+    Duplicate,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, uniffi::Enum)]
@@ -162,7 +164,8 @@ pub fn retry_wait(tries: usize, got_somewhere: bool) -> Option<Duration> {
 pub trait TransferObserver: Send + Sync {
     fn on_update(&self, update: TransferUpdate);
     /// An edited file is on the server, and this is what it looks like there now. Comes before
-    /// the transfer's last update; an edited file that was left out never gets one.
+    /// the transfer's last update; an edited file that was left out never gets one. The same
+    /// for a finished duplicate.
     fn on_saved(&self, transfer_id: u64, file: FileEntry);
     /// Called from a worker thread when `ConflictPolicy::Ask` meets a clash; may block until answered.
     fn on_conflict(&self, conflict: TransferConflict) -> ConflictReply;

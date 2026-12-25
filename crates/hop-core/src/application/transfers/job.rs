@@ -16,6 +16,8 @@ pub enum Job {
     Edited { local: PathBuf, opened: FileEntry },
     /// Moves or renames by copying, on servers that can't do it otherwise. `to` is the new path.
     Move { entry: FileEntry, to: String },
+    /// Makes a copy next to the original.
+    Duplicate { entry: FileEntry },
 }
 
 impl Job {
@@ -25,7 +27,7 @@ impl Job {
             Job::Download { entry, .. } => entry.name.clone(),
             Job::Sync { name, .. } => name.clone(),
             Job::Edited { opened, .. } => opened.name.clone(),
-            Job::Move { entry, .. } => entry.name.clone(),
+            Job::Move { entry, .. } | Job::Duplicate { entry } => entry.name.clone(),
         }
     }
     pub fn destination(&self) -> String {
@@ -35,6 +37,7 @@ impl Job {
             Job::Sync { plan, .. } => plan.remote_root.clone(),
             Job::Edited { opened, .. } => path::parent(&opened.path),
             Job::Move { to, .. } => path::parent(to),
+            Job::Duplicate { entry } => path::parent(&entry.path),
         }
     }
     pub fn direction(&self) -> TransferDirection {
@@ -42,6 +45,7 @@ impl Job {
             Job::Upload { .. } | Job::Edited { .. } => TransferDirection::Upload,
             Job::Download { .. } => TransferDirection::Download,
             Job::Move { .. } => TransferDirection::Move,
+            Job::Duplicate { .. } => TransferDirection::Duplicate,
             Job::Sync { plan, .. } => {
                 if plan.only_changes_this_mac() {
                     TransferDirection::Download
@@ -51,6 +55,16 @@ impl Job {
             }
         }
     }
+}
+
+/// Where a duplicate goes, and what it is called until all of it is there.
+#[derive(Clone)]
+pub struct Place {
+    pub to: String,
+    /// The same as `to` in storage that can't rename.
+    pub unfinished: String,
+    /// It is all there, and gets its real name next.
+    pub renaming: bool,
 }
 
 /// What a transfer has already got done and decided. Kept when it fails or is
@@ -67,6 +81,12 @@ pub struct JobState {
     pub copied: HashMap<String, Stored>,
     /// The user agreed to lose access lists.
     pub without_access: bool,
+    /// Where a duplicate goes.
+    pub place: Option<Place>,
+    /// Files of a duplicate that travel through this computer, by where they go.
+    pub through: HashMap<String, PathBuf>,
+    /// Those that have arrived here.
+    pub fetched: HashSet<String>,
     /// Files cut off partway.
     pub partial: HashMap<String, Resume>,
 }
@@ -74,7 +94,7 @@ pub struct JobState {
 impl JobState {
     /// Grows whenever something more is safely across.
     pub fn saved(&self) -> (usize, u64) {
-        (self.finished.len() + self.copied.len(), self.partial.values().map(|r| r.done).sum())
+        (self.finished.len() + self.copied.len() + self.fetched.len(), self.partial.values().map(|r| r.done).sum())
     }
 
     /// Lets go of downloads that won't be continued. Returns the hidden files to delete.

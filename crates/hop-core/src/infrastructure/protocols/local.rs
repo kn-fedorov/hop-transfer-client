@@ -47,6 +47,42 @@ impl LocalFs {
         })
     }
 
+    /// Copies a file with everything that belongs to it, such as Finder tags. Takes no time
+    /// and no room where the disk can share the contents.
+    async fn copy_whole(src: &Path, dest: &Path, progress: Progress<'_>) -> Result<()> {
+        let meta = tokio::fs::metadata(src).await?;
+        if !meta.is_file() {
+            // Reading from a pipe or a device could go on for ever.
+            return Err(HopError::local(format!("{} isn't a plain file.", src.display())));
+        }
+        #[cfg(target_os = "macos")]
+        {
+            let (from, to) = (c_path(src)?, c_path(dest)?);
+            let paths = (from.clone(), to.clone());
+            let cloned = tokio::task::spawn_blocking(move || {
+                // SAFETY: both are valid C strings for as long as the call runs.
+                if unsafe { libc::clonefile(paths.0.as_ptr(), paths.1.as_ptr(), 0) } == 0 { Ok(()) } else { Err(std::io::Error::last_os_error()) }
+            })
+            .await
+            .map_err(HopError::local)?;
+            match cloned {
+                Ok(()) => return if progress.moved(meta.len()).await { Ok(()) } else { Err(HopError::Cancelled) },
+                // This disk can't.
+                Err(e) if matches!(e.raw_os_error(), Some(libc::ENOTSUP | libc::EXDEV)) => {}
+                Err(e) => return Err(io_err(&format!("Cannot copy {}", src.display()), e)),
+            }
+            Self::copy(src, dest, progress).await?;
+            tokio::task::spawn_blocking(move || {
+                // SAFETY: as above; no state is passed.
+                unsafe { libc::copyfile(from.as_ptr(), to.as_ptr(), std::ptr::null_mut(), libc::COPYFILE_METADATA) };
+            })
+            .await
+            .map_err(HopError::local)
+        }
+        #[cfg(not(target_os = "macos"))]
+        Self::copy(src, dest, progress).await
+    }
+
     async fn copy(src: &Path, dest: &Path, progress: Progress<'_>) -> Result<()> {
         let partial = partial_path(dest);
         let result = async {
@@ -73,6 +109,12 @@ impl LocalFs {
         }
         result
     }
+}
+
+#[cfg(target_os = "macos")]
+fn c_path(p: &Path) -> Result<std::ffi::CString> {
+    use std::os::unix::ffi::OsStrExt;
+    std::ffi::CString::new(p.as_os_str().as_bytes()).map_err(HopError::local)
 }
 
 fn io_err(context: &str, e: std::io::Error) -> HopError {
@@ -134,6 +176,22 @@ impl FileSystem for LocalFs {
             return Err(HopError::local(format!("{to} already exists.")));
         }
         tokio::fs::rename(from, to).await.map_err(|e| io_err(&format!("Cannot rename {from}"), e))
+    }
+
+    fn copies_files(&self) -> bool { true }
+
+    async fn copy_file(&self, from: &str, to: &str, progress: Progress<'_>) -> Result<()> {
+        Self::copy_whole(Path::new(from), Path::new(to), progress).await
+    }
+
+    fn copies_links(&self) -> bool { cfg!(unix) }
+
+    async fn copy_link(&self, from: &str, to: &str) -> Result<()> {
+        let ctx = format!("Cannot copy the link {from}");
+        let target = tokio::fs::read_link(from).await.map_err(|e| io_err(&ctx, e))?;
+        #[cfg(unix)]
+        tokio::fs::symlink(target, to).await.map_err(|e| io_err(&ctx, e))?;
+        Ok(())
     }
 
     async fn download(&self, path: &str, dest: &Path, _resume: &mut Resume, progress: Progress<'_>) -> Result<()> {

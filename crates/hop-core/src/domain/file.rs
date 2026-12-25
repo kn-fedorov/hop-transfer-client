@@ -143,6 +143,16 @@ pub trait FileSystem: Send + Sync {
     async fn set_access(&self, _path: &str, _access: &Access) -> Result<()> { Ok(()) }
     async fn remove_stored(&self, _path: &str) -> Result<()> { Err(no_copies()) }
 
+    /// True for storage of objects, which has no real folders and can't rename: a folder is copied
+    /// there with `stored` and `copy_stored`.
+    fn stores_objects(&self) -> bool { false }
+    /// True when files can be copied right here with `copy_file`, all details included.
+    fn copies_files(&self) -> bool { false }
+    async fn copy_file(&self, _from: &str, _to: &str, _progress: Progress<'_>) -> Result<()> { Err(no_copies()) }
+    /// True when `copy_link` can make a link that points where another one does.
+    fn copies_links(&self) -> bool { false }
+    async fn copy_link(&self, _from: &str, _to: &str) -> Result<()> { Err(no_copies()) }
+
     /// Copies `path` to the local file `dest`, replacing it only once complete.
     /// When the connection drops, `resume` remembers how far it got; passing it
     /// again carries on from there if the source hasn't changed.

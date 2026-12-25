@@ -306,11 +306,19 @@ final class PaneModel {
         refresh()
     }
 
+    /// From this size a file's copy shows in the transfer list, where it can be stopped.
+    static let slowCopy: UInt64 = 16 * 1024 * 1024
+
+    /// Copies items next to the originals. Folders and large files go through the transfer list.
     func duplicate(_ items: [FileEntry]) async {
         pendingChanges += 1
         defer { pendingChanges -= 1 }
         var made: [String] = []
-        for item in items {
+        // What is inside a folder that is copied is in its copy.
+        let items = items.filter { item in !items.contains { $0.isDir && $0.path != item.path && FilePath.contains($0.path, item.path) } }
+        let isSlow = { (e: FileEntry) in e.isDir || e.size >= Self.slowCopy }
+        for item in items where isSlow(item) { app.transfers.duplicate(item, on: site, secret: secret) }
+        for item in items where !isSlow(item) {
             do { made.append(try await connection.duplicate(entry: item)) } catch {
                 if error.isConnectionLost { onConnectionLost?() }
                 self.error = "Couldn’t duplicate “\(item.name)”: \(describe(error))"

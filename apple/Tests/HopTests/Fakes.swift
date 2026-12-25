@@ -155,6 +155,10 @@ final class FakeQueue: TransferQueueProtocol, @unchecked Sendable {
         calls.append("move \(entry.path) to \(to) \(secret ?? "-")")
         return id()
     }
+    func duplicate(site: Site, secret: String?, entry: FileEntry) -> UInt64 {
+        calls.append("duplicate \(entry.path) \(secret ?? "-")")
+        return id()
+    }
     func uploadEdited(site: Site, secret: String?, localPath: String, opened: FileEntry) -> UInt64 {
         calls.append("edited \(localPath) to \(opened.path) \(opened.size) \(secret ?? "-")")
         return id()

@@ -324,10 +324,8 @@ struct PaneView: View {
             if !pane.isLocal {
                 Button { moving = items } label: { Label("Move to…", systemImage: "folder") }
             }
-            if items.contains(where: { !$0.isDir }) {
-                Button { Task { await pane.duplicate(items.filter { !$0.isDir }) } } label: {
-                    Label("Duplicate", systemImage: "plus.square.on.square")
-                }
+            Button { Task { await pane.duplicate(items) } } label: {
+                Label("Duplicate", systemImage: "plus.square.on.square")
             }
             Button { pane.newFolderRequest += 1 } label: { Label("New Folder", systemImage: "folder.badge.plus") }
             Divider()
