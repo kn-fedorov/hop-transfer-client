@@ -478,6 +478,16 @@ int8_t uniffi_hop_core_fn_method_connection_is_local(uint64_t ptr, RustCallStatu
 uint64_t uniffi_hop_core_fn_method_connection_list(uint64_t ptr, RustBuffer path
 );
 #endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_HOP_CORE_FN_METHOD_CONNECTION_MOVE_TO
+#define UNIFFI_FFIDEF_UNIFFI_HOP_CORE_FN_METHOD_CONNECTION_MOVE_TO
+uint64_t uniffi_hop_core_fn_method_connection_move_to(uint64_t ptr, RustBuffer entry, RustBuffer folder
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_HOP_CORE_FN_METHOD_CONNECTION_MOVES_SLOWLY
+#define UNIFFI_FFIDEF_UNIFFI_HOP_CORE_FN_METHOD_CONNECTION_MOVES_SLOWLY
+int8_t uniffi_hop_core_fn_method_connection_moves_slowly(uint64_t ptr, RustBuffer entry, RustCallStatus *_Nonnull out_status
+);
+#endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_HOP_CORE_FN_METHOD_CONNECTION_PLAN_SYNC
 #define UNIFFI_FFIDEF_UNIFFI_HOP_CORE_FN_METHOD_CONNECTION_PLAN_SYNC
 uint64_t uniffi_hop_core_fn_method_connection_plan_sync(uint64_t ptr, RustBuffer local_root, RustBuffer remote_root, RustBuffer options
@@ -536,6 +546,11 @@ RustBuffer uniffi_hop_core_fn_method_transferqueue_download(uint64_t ptr, RustBu
 #ifndef UNIFFI_FFIDEF_UNIFFI_HOP_CORE_FN_METHOD_TRANSFERQUEUE_FORGET
 #define UNIFFI_FFIDEF_UNIFFI_HOP_CORE_FN_METHOD_TRANSFERQUEUE_FORGET
 void uniffi_hop_core_fn_method_transferqueue_forget(uint64_t ptr, uint64_t id, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_HOP_CORE_FN_METHOD_TRANSFERQUEUE_MOVE_ITEM
+#define UNIFFI_FFIDEF_UNIFFI_HOP_CORE_FN_METHOD_TRANSFERQUEUE_MOVE_ITEM
+uint64_t uniffi_hop_core_fn_method_transferqueue_move_item(uint64_t ptr, RustBuffer site, RustBuffer secret, RustBuffer entry, RustBuffer to, RustCallStatus *_Nonnull out_status
 );
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_HOP_CORE_FN_METHOD_TRANSFERQUEUE_NETWORK_CHANGED
@@ -1282,6 +1297,18 @@ uint16_t uniffi_hop_core_checksum_method_connection_list(void
     
 );
 #endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_HOP_CORE_CHECKSUM_METHOD_CONNECTION_MOVE_TO
+#define UNIFFI_FFIDEF_UNIFFI_HOP_CORE_CHECKSUM_METHOD_CONNECTION_MOVE_TO
+uint16_t uniffi_hop_core_checksum_method_connection_move_to(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_HOP_CORE_CHECKSUM_METHOD_CONNECTION_MOVES_SLOWLY
+#define UNIFFI_FFIDEF_UNIFFI_HOP_CORE_CHECKSUM_METHOD_CONNECTION_MOVES_SLOWLY
+uint16_t uniffi_hop_core_checksum_method_connection_moves_slowly(void
+    
+);
+#endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_HOP_CORE_CHECKSUM_METHOD_CONNECTION_PLAN_SYNC
 #define UNIFFI_FFIDEF_UNIFFI_HOP_CORE_CHECKSUM_METHOD_CONNECTION_PLAN_SYNC
 uint16_t uniffi_hop_core_checksum_method_connection_plan_sync(void
@@ -1333,6 +1360,12 @@ uint16_t uniffi_hop_core_checksum_method_transferqueue_download(void
 #ifndef UNIFFI_FFIDEF_UNIFFI_HOP_CORE_CHECKSUM_METHOD_TRANSFERQUEUE_FORGET
 #define UNIFFI_FFIDEF_UNIFFI_HOP_CORE_CHECKSUM_METHOD_TRANSFERQUEUE_FORGET
 uint16_t uniffi_hop_core_checksum_method_transferqueue_forget(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_HOP_CORE_CHECKSUM_METHOD_TRANSFERQUEUE_MOVE_ITEM
+#define UNIFFI_FFIDEF_UNIFFI_HOP_CORE_CHECKSUM_METHOD_TRANSFERQUEUE_MOVE_ITEM
+uint16_t uniffi_hop_core_checksum_method_transferqueue_move_item(void
     
 );
 #endif

@@ -175,6 +175,16 @@ final class OpenedFiles {
         check()
     }
 
+    /// Hop moved or renamed something on a server: edits of files in there follow it.
+    func moved(_ from: String, to: String, on site: Site) {
+        for file in all where file.address == site.address && FilePath.contains(from, file.path) {
+            update(file.copy) {
+                $0.path = to + $0.path.dropFirst(from.count)
+                $0.name = FilePath.leaf(of: $0.path)
+            }
+        }
+    }
+
     /// Uploads were taken off the list without an end.
     func transfersRemoved() {
         for (copy, upload) in running { update(copy) { $0.leftAlone = upload.version } }

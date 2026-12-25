@@ -12,7 +12,7 @@ use async_trait::async_trait;
 use hop_core::application::transfers::TransferService;
 use hop_core::domain::connection::{ConnectionSettings, Connector};
 use hop_core::domain::error::{HopError, Result};
-use hop_core::domain::file::{FileEntry, FileSystem, Multipart, Progress, Resume};
+use hop_core::domain::file::{FileEntry, FileSystem, Multipart, Progress, Resume, Stored};
 use hop_core::domain::host_key::HostKeyVerifier;
 use hop_core::domain::path;
 use hop_core::domain::site::{Site, TransferProtocol};
@@ -52,6 +52,14 @@ pub struct Server {
     pub lanes: AtomicUsize,
     /// Listings never answer.
     pub stuck: AtomicBool,
+    /// Folders can only be moved by copying, like on S3.
+    pub copies: AtomicBool,
+    /// Every object copied or deleted for a move, in order.
+    pub moves: Mutex<Vec<String>>,
+    /// Refuses to delete this one.
+    pub kept: Mutex<Option<String>>,
+    /// Runs once, after the first copy.
+    pub meanwhile: Mutex<Option<Box<dyn FnOnce(&Server) + Send>>>,
     /// Listings hit a bug.
     pub buggy: AtomicBool,
 }
@@ -168,6 +176,57 @@ impl FileSystem for MemoryFs {
         let mut files = self.0.files.lock().unwrap();
         let n = files.remove(from).ok_or_else(|| HopError::remote("no such file"))?;
         files.insert(to.into(), n);
+        Ok(())
+    }
+    fn moves_slowly(&self, e: &FileEntry) -> bool {
+        self.0.copies.load(SeqCst) && e.is_dir
+    }
+    async fn stored(&self, p: &str, folder: bool) -> Result<Vec<Stored>> {
+        let files = self.0.files.lock().unwrap();
+        let object = |k: &String, n: &Node| Stored {
+            path: if n.data.is_some() { k.clone() } else { format!("{k}/") },
+            size: n.data.as_ref().map_or(0, |d| d.len() as u64),
+            etag: format!("{:?}", n.data.as_ref().map(|d| d.iter().fold(7u64, |h, b| h.wrapping_mul(31).wrapping_add(*b as u64)))),
+            modified: format!("{:?}", n.modified),
+            class: None,
+        };
+        let mut all: Vec<Stored> = files.iter().map(|(k, n)| object(k, n)).collect();
+        all.retain(|s| if folder { s.path.starts_with(&format!("{p}/")) } else { s.path == p });
+        Ok(all)
+    }
+    async fn copy_stored(&self, item: &Stored, to: &str, resume: &mut Resume, progress: Progress<'_>) -> Result<()> {
+        let stamp = Some(item.etag.clone());
+        let mut at = resume.offset(&stamp);
+        resume.skipped(at);
+        while at < item.size {
+            let n = (CHUNK as u64).min(item.size - at);
+            if let Err(e) = self.0.wire(n).await {
+                resume.save(stamp, at);
+                return Err(e);
+            }
+            at += n;
+            if !progress.moved(n).await {
+                return Err(HopError::Cancelled);
+            }
+        }
+        let key = |p: &str| p.trim_end_matches('/').to_string();
+        {
+            let mut files = self.0.files.lock().unwrap();
+            let node = files.get(&key(&item.path)).cloned().ok_or_else(|| HopError::remote("no such file"))?;
+            files.insert(key(to), node);
+        }
+        self.0.moves.lock().unwrap().push(format!("copy {to}"));
+        if let Some(f) = self.0.meanwhile.lock().unwrap().take() {
+            f(&self.0);
+        }
+        Ok(())
+    }
+    async fn remove_stored(&self, p: &str) -> Result<()> {
+        if self.0.kept.lock().unwrap().as_deref() == Some(p) {
+            return Err(HopError::remote("permission denied"));
+        }
+        self.0.moves.lock().unwrap().push(format!("delete {p}"));
+        self.0.files.lock().unwrap().remove(p.trim_end_matches('/'));
         Ok(())
     }
     async fn download(&self, p: &str, dest: &Path, resume: &mut Resume, progress: Progress<'_>) -> Result<()> {

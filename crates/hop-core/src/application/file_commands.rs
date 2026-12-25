@@ -29,6 +29,25 @@ impl FileCommands {
         self.fs.rename(&entry.path, &to).await
     }
 
+    /// Moves something into another folder on the same server, never over something else.
+    /// Returns its new path. Not for what `moves_slowly`.
+    pub async fn move_to(&self, entry: &FileEntry, folder: &str) -> Result<String> {
+        let name = path::file_name(&entry.path);
+        path::validate_name(&name)?;
+        let to = path::join(folder, &name);
+        path::check_move(&entry.path, &to)?;
+        // Not every server minds replacing a file, and not every one lists all it has: ask both ways.
+        if self.fs.list(folder).await?.iter().any(|e| e.name == name) {
+            return Err(path::taken(&to));
+        }
+        match self.fs.stat(&to).await {
+            Ok(_) => return Err(path::taken(&to)),
+            Err(e) if e.may_pass() => return Err(e),
+            Err(_) => self.fs.rename(&entry.path, &to).await?,
+        }
+        Ok(to)
+    }
+
     /// Permanently deletes files and folders (folders with their contents).
     pub async fn delete(&self, entries: &[FileEntry]) -> Result<()> {
         // Folders one after another: each is already deleted several files at a time.

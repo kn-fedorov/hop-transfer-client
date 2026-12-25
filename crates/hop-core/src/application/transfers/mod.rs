@@ -8,6 +8,7 @@ mod edited;
 mod job;
 mod lanes;
 mod limiter;
+mod moving;
 mod pool;
 mod service;
 mod sync;

@@ -36,6 +36,10 @@ impl FileQueries {
         self.fs.stat(path).await
     }
 
+    pub fn moves_slowly(&self, entry: &FileEntry) -> bool {
+        self.fs.moves_slowly(entry)
+    }
+
     /// Compares a local folder with one on this connection and lists what a sync would do.
     pub async fn plan_sync(&self, local_root: &str, remote_root: &str, options: &SyncOptions) -> Result<SyncPlan> {
         let (disk, root, skip) = (self.disk.clone(), PathBuf::from(local_root), options.skip.clone());

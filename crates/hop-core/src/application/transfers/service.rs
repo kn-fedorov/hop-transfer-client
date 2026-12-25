@@ -1,6 +1,6 @@
 //! The queue's commands, and the loop that sees each transfer through.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::panic::AssertUnwindSafe;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -16,11 +16,12 @@ use super::lanes::Lanes;
 use super::limiter::Limiter;
 use super::pool::Pool;
 use super::tracker::Tracker;
-use super::{download, edited, sync, upload};
+use super::{download, edited, moving, sync, upload};
 use crate::domain::connection::Connector;
 use crate::domain::error::{HopError, Result};
 use crate::domain::file::{FileEntry, Resume};
 use crate::domain::local_disk::LocalDisk;
+use crate::domain::path;
 use crate::domain::site::Site;
 use crate::domain::sync::SyncPlan;
 use crate::domain::transfer::{retry_wait, TransferDirection, TransferObserver, TransferOptions, TransferState};
@@ -41,6 +42,8 @@ pub struct TransferService {
     limit: Mutex<u32>,
     up: Arc<Limiter>,
     down: Arc<Limiter>,
+    /// Where things are being moved to right now, so that two never end up in one place.
+    places: Arc<Mutex<HashSet<String>>>,
     /// Whether this computer is on a network. Every change wakes the transfers that wait.
     network: Arc<watch::Sender<Network>>,
 }
@@ -78,6 +81,7 @@ impl TransferService {
             limit: Mutex::new(limit),
             up: Arc::default(),
             down: Arc::default(),
+            places: Arc::default(),
             network: Arc::new(watch::Sender::new(Network { online: true, changed: None })),
         }
     }
@@ -145,6 +149,12 @@ impl TransferService {
     /// opened or last uploaded. Asks first when the server's file has changed since.
     pub fn upload_edited(&self, site: Site, secret: Option<String>, local: String, opened: FileEntry) -> u64 {
         self.add(site, secret, Job::Edited { local: PathBuf::from(local), opened })
+    }
+
+    /// Moves or renames `entry` to the path `to` by copying it there, checking the copies and
+    /// then deleting the originals. Never replaces anything.
+    pub fn move_item(&self, site: Site, secret: Option<String>, entry: FileEntry, to: String) -> u64 {
+        self.add(site, secret, Job::Move { entry, to })
     }
 
     pub fn cancel(&self, id: u64) {
@@ -257,14 +267,19 @@ impl TransferService {
 
     fn start(&self, request: Request) -> u64 {
         let id = self.next_id.fetch_add(1, Ordering::Relaxed);
-        let limiter = if request.job.direction() == TransferDirection::Upload { &self.up } else { &self.down };
+        let limiter = match request.job.direction() {
+            TransferDirection::Upload => self.up.clone(),
+            TransferDirection::Download => self.down.clone(),
+            // Stays on the server, so it takes nothing of the user's line.
+            TransferDirection::Move => Arc::default(),
+        };
         let tracker = Tracker::new(
             id,
             request.site.host.clone(),
             &request.job,
             self.options_for(&request.site),
             self.observer.clone(),
-            limiter.clone(),
+            limiter,
             self.disk.clone(),
             request.state.clone(),
         );
@@ -273,7 +288,7 @@ impl TransferService {
         self.live.lock().unwrap().insert(id, tracker.clone());
 
         let (live, requests) = (self.live.clone(), self.requests.clone());
-        let run = Run { request, slots: self.slots.clone(), pool: self.pool.clone(), network: self.network.subscribe(), t: tracker.clone() };
+        let run = Run { request, slots: self.slots.clone(), pool: self.pool.clone(), places: self.places.clone(), network: self.network.subscribe(), t: tracker.clone() };
         self.runtime.spawn(async move {
             // A bug must end this transfer with a message, not leave it "running" for ever.
             let result = AssertUnwindSafe(run.finish()).catch_unwind().await
@@ -310,8 +325,17 @@ struct Run {
     request: Request,
     slots: Arc<Semaphore>,
     pool: Arc<Pool>,
+    places: Arc<Mutex<HashSet<String>>>,
     network: watch::Receiver<Network>,
     t: Arc<Tracker>,
+}
+
+struct Place(Arc<Mutex<HashSet<String>>>, String);
+
+impl Drop for Place {
+    fn drop(&mut self) {
+        self.0.lock().unwrap().remove(&self.1);
+    }
 }
 
 /// What the system last said about the network, and when.
@@ -334,6 +358,7 @@ impl Run {
     /// Each bit of progress starts the count of tries again.
     async fn finish(mut self) -> Result<()> {
         let mut slot = self.slot().await?;
+        let _place = self.place()?;
         self.t.start();
         let mut tries = 0;
         let mut saved = self.t.saved();
@@ -392,6 +417,17 @@ impl Run {
         }
     }
 
+    /// Keeps the place something is moved to, until the guard goes.
+    fn place(&self) -> Result<Option<Place>> {
+        let Job::Move { to, .. } = self.request.job.as_ref() else { return Ok(None) };
+        let Site { host, port, username, .. } = &self.request.site;
+        let place = format!("{username}@{host}:{port}{to}");
+        if !self.places.lock().unwrap().insert(place.clone()) {
+            return Err(path::taken(to));
+        }
+        Ok(Some(Place(self.places.clone(), place)))
+    }
+
     /// Returns when the network changed and nothing has moved since: connections made over
     /// the old network, or before the computer slept, can stay silent for minutes.
     async fn stranded(&self) {
@@ -443,6 +479,7 @@ impl Run {
             Job::Upload { local, remote_dir } => upload::run(&lanes, local, remote_dir, &self.t).await,
             Job::Download { entry, local_dir } => download::run(&lanes, entry, local_dir, &self.t).await,
             Job::Sync { plan, .. } => sync::run(&lanes, plan, &self.t).await,
+            Job::Move { entry, to } => moving::run(&lanes, entry, to, &self.t).await,
             Job::Edited { local, opened } => edited::run(fs.as_ref(), local, opened, &self.t).await,
         };
         if matches!(&result, Err(e) if e.is_connection_lost()) {

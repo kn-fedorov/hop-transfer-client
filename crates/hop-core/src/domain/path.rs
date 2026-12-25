@@ -40,6 +40,23 @@ pub fn validate_name(name: &str) -> Result<()> {
     Ok(())
 }
 
+/// Refuses to move something to where it is, or into itself.
+pub fn check_move(from: &str, to: &str) -> Result<()> {
+    let from = from.trim_end_matches('/');
+    if to.trim_end_matches('/') == from {
+        return Err(HopError::local(format!("“{}” is already there.", file_name(from))));
+    }
+    if to.starts_with(&format!("{from}/")) {
+        return Err(HopError::local(format!("“{}” can't be moved into itself.", file_name(from))));
+    }
+    Ok(())
+}
+
+/// The error when a place is taken. Nothing is ever moved over something else.
+pub fn taken(to: &str) -> HopError {
+    HopError::remote(format!("“{}” already has something called “{}”.", file_name(&parent(to)), file_name(to)))
+}
+
 /// FTP sends paths inside text commands, so line breaks would inject commands.
 pub fn validate_ftp_path(path: &str) -> Result<()> {
     if path.contains(['\r', '\n', '\0']) {
@@ -63,6 +80,16 @@ mod tests {
         assert_eq!(parent("/a/b/"), "/a");
         assert_eq!(file_name("/a/b"), "b");
         assert_eq!(file_name("/a/b/"), "b");
+    }
+
+    #[test]
+    fn nothing_moves_into_itself() {
+        for to in ["/a/b", "/a/b/", "/a/b/c", "/a/b/c/d"] {
+            assert!(check_move("/a/b", to).is_err(), "{to}");
+        }
+        for to in ["/a/bc", "/b", "/a/c/b"] {
+            assert!(check_move("/a/b", to).is_ok(), "{to}");
+        }
     }
 
     #[test]

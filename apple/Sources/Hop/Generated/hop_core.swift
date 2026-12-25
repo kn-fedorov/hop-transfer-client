@@ -627,6 +627,18 @@ public protocol ConnectionProtocol: AnyObject, Sendable {
     func list(path: String) async throws  -> [FileEntry]
     
     /**
+     * Moves something into another folder on this server, never over something else.
+     * Returns its new path.
+     */
+    func moveTo(entry: FileEntry, folder: String) async throws  -> String
+    
+    /**
+     * True when moving or renaming this takes copying it on the server, which can take long:
+     * then use `TransferQueue::move_item`.
+     */
+    func movesSlowly(entry: FileEntry)  -> Bool
+    
+    /**
      * Compares `local_root` on this Mac with `remote_root` here and lists what a sync would do.
      */
     func planSync(localRoot: String, remoteRoot: String, options: SyncOptions) async throws  -> SyncPlan
@@ -822,6 +834,40 @@ open func list(path: String)async throws  -> [FileEntry]  {
             liftFunc: FfiConverterSequenceTypeFileEntry.lift,
             errorHandler: FfiConverterTypeHopError_lift
         )
+}
+    
+    /**
+     * Moves something into another folder on this server, never over something else.
+     * Returns its new path.
+     */
+open func moveTo(entry: FileEntry, folder: String)async throws  -> String  {
+    return
+        try  await uniffiRustCallAsync(
+            rustFutureFunc: {
+                uniffi_hop_core_fn_method_connection_move_to(
+                    self.uniffiCloneHandle(),
+                    FfiConverterTypeFileEntry_lower(entry),FfiConverterString.lower(folder)
+                )
+            },
+            pollFunc: ffi_hop_core_rust_future_poll_rust_buffer,
+            completeFunc: ffi_hop_core_rust_future_complete_rust_buffer,
+            freeFunc: ffi_hop_core_rust_future_free_rust_buffer,
+            liftFunc: FfiConverterString.lift,
+            errorHandler: FfiConverterTypeHopError_lift
+        )
+}
+    
+    /**
+     * True when moving or renaming this takes copying it on the server, which can take long:
+     * then use `TransferQueue::move_item`.
+     */
+open func movesSlowly(entry: FileEntry) -> Bool  {
+    return try!  FfiConverterBool.lift(try! rustCall() {
+    uniffi_hop_core_fn_method_connection_moves_slowly(
+            self.uniffiCloneHandle(),
+        FfiConverterTypeFileEntry_lower(entry),$0
+    )
+})
 }
     
     /**
@@ -1840,6 +1886,12 @@ public protocol TransferQueueProtocol: AnyObject, Sendable {
     func forget(id: UInt64) 
     
     /**
+     * Moves or renames `entry` to the path `to` on its server by copying it there, checking the
+     * copies and only then deleting the originals. Never replaces anything.
+     */
+    func moveItem(site: Site, secret: String?, entry: FileEntry, to: String)  -> UInt64
+    
+    /**
      * Tell it when the computer goes online or offline, changes networks, or wakes up:
      * transfers waiting for the network then go on at once.
      */
@@ -2007,6 +2059,22 @@ open func forget(id: UInt64)  {try! rustCall() {
         FfiConverterUInt64.lower(id),$0
     )
 }
+}
+    
+    /**
+     * Moves or renames `entry` to the path `to` on its server by copying it there, checking the
+     * copies and only then deleting the originals. Never replaces anything.
+     */
+open func moveItem(site: Site, secret: String?, entry: FileEntry, to: String) -> UInt64  {
+    return try!  FfiConverterUInt64.lift(try! rustCall() {
+    uniffi_hop_core_fn_method_transferqueue_move_item(
+            self.uniffiCloneHandle(),
+        FfiConverterTypeSite_lower(site),
+        FfiConverterOptionString.lower(secret),
+        FfiConverterTypeFileEntry_lower(entry),
+        FfiConverterString.lower(to),$0
+    )
+})
 }
     
     /**
@@ -3245,7 +3313,7 @@ public struct TransferUpdate: Equatable, Hashable {
     public var id: UInt64
     public var name: String
     /**
-     * The folder the item is going to: a server folder for uploads, a local one for downloads.
+     * The folder the item is going to: a local one for downloads, else one on the server.
      */
     public var destination: String
     /**
@@ -3272,7 +3340,7 @@ public struct TransferUpdate: Equatable, Hashable {
     // declare one manually.
     public init(id: UInt64, name: String, 
         /**
-         * The folder the item is going to: a server folder for uploads, a local one for downloads.
+         * The folder the item is going to: a local one for downloads, else one on the server.
          */destination: String, 
         /**
          * The server's host name, for display.
@@ -4438,6 +4506,10 @@ public enum TransferDirection: Equatable, Hashable {
     
     case upload
     case download
+    /**
+     * From one place on the server to another.
+     */
+    case move
 
 
 
@@ -4463,6 +4535,8 @@ public struct FfiConverterTypeTransferDirection: FfiConverterRustBuffer {
         
         case 2: return .download
         
+        case 3: return .move
+        
         default: throw UniffiInternalError.unexpectedEnumCase
         }
     }
@@ -4477,6 +4551,10 @@ public struct FfiConverterTypeTransferDirection: FfiConverterRustBuffer {
         
         case .download:
             writeInt(&buf, Int32(2))
+        
+        
+        case .move:
+            writeInt(&buf, Int32(3))
         
         }
     }
@@ -5599,6 +5677,12 @@ private let initializationResult: InitializationResult = {
     if (uniffi_hop_core_checksum_method_connection_list() != 25596) {
         return InitializationResult.apiChecksumMismatch
     }
+    if (uniffi_hop_core_checksum_method_connection_move_to() != 45146) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_hop_core_checksum_method_connection_moves_slowly() != 57050) {
+        return InitializationResult.apiChecksumMismatch
+    }
     if (uniffi_hop_core_checksum_method_connection_plan_sync() != 27551) {
         return InitializationResult.apiChecksumMismatch
     }
@@ -5624,6 +5708,9 @@ private let initializationResult: InitializationResult = {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_hop_core_checksum_method_transferqueue_forget() != 34277) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_hop_core_checksum_method_transferqueue_move_item() != 23535) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_hop_core_checksum_method_transferqueue_network_changed() != 42283) {

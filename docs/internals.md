@@ -81,6 +81,23 @@ which version of the copy that was.
 - A reset removes the copies without changes. Uninstalling removes all of them, and says so
   when some have changes.
 
+### Moving on a server
+
+`Connection.moveTo` and `rename` ask the server to move something at once, after a look at whether
+the new place is free. Where `movesSlowly` says so (S3 folders, and S3 files over 64 MB), the app
+uses `TransferQueue.moveItem` instead (`application/transfers/moving.rs`):
+
+1. list every object, by its exact key, so that nothing hidden from the file list stays behind
+2. stop if anything is at the new place that this move didn't put there
+3. copy each object, over 64 MB in parts, as S3 copies at most 5 GB in one request
+4. list both places again: each original, as it is now, must have a copy of the same version and
+   size. If something changed meanwhile, go back to 1
+5. delete the originals
+
+Stopping or losing the connection before step 5 leaves all originals. During step 5 all copies are
+there. Trying again carries on in either case. After quitting Hop halfway, some of it may be in both
+places.
+
 ### Moving from Drift
 
 Hop was called Drift before. The first time it opens, it moves what Drift saved: the

@@ -199,6 +199,7 @@ final class BrowserModel: Identifiable {
 
     /// Notices a dropped connection: from a failed operation, or (SFTP) the moment the server hangs up.
     private func watch(_ pane: PaneModel) {
+        pane.secret = secret
         pane.onConnectionLost = { [weak self, weak pane] in
             guard let self, let pane, self.remote === pane else { return }
             self.connectionLost()
@@ -414,7 +415,10 @@ final class BrowserModel: Identifiable {
         case (.onServer(let items, let from), .local):
             return items.isEmpty || from.remote == nil ? nil : .copy
         case (.onServer(let items, let source), .remote):
-            return remote == nil || source === self || items.isEmpty ? nil : .copy
+            guard remote != nil, !items.isEmpty else { return nil }
+            guard source === self else { return .copy }
+            // Within the server only moving is possible, so nothing happens when ⌥ asks for a copy.
+            return !copying && lost == nil && FilePath.canMove(items.map(\.path), into: folder) ? .move : nil
         }
     }
 
@@ -443,7 +447,9 @@ final class BrowserModel: Identifiable {
         case (.onServer(let items, let from), .local):
             if let local { copyFromServer(items, source: from, destination: local, folder: folder) }
         case (.onServer(let items, let source), .remote):
-            if let remote { copyFromServer(items, source: source, destination: remote, folder: folder) }
+            guard let remote else { return }
+            if source !== self { copyFromServer(items, source: source, destination: remote, folder: folder) }
+            else if effect == .move { Task { await remote.move(items, into: folder) } }
         }
     }
 
