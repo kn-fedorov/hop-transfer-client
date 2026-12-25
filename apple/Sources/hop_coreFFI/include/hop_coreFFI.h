@@ -293,7 +293,14 @@ typedef void (*UniffiCallbackInterfaceTransferObserverMethod0)(uint64_t, RustBuf
 #endif
 #ifndef UNIFFI_FFIDEF_CALLBACK_INTERFACE_TRANSFER_OBSERVER_METHOD1
 #define UNIFFI_FFIDEF_CALLBACK_INTERFACE_TRANSFER_OBSERVER_METHOD1
-typedef void (*UniffiCallbackInterfaceTransferObserverMethod1)(uint64_t, RustBuffer, RustBuffer* _Nonnull, 
+typedef void (*UniffiCallbackInterfaceTransferObserverMethod1)(uint64_t, uint64_t, RustBuffer, void* _Nonnull, 
+        RustCallStatus *_Nonnull uniffiCallStatus
+    );
+
+#endif
+#ifndef UNIFFI_FFIDEF_CALLBACK_INTERFACE_TRANSFER_OBSERVER_METHOD2
+#define UNIFFI_FFIDEF_CALLBACK_INTERFACE_TRANSFER_OBSERVER_METHOD2
+typedef void (*UniffiCallbackInterfaceTransferObserverMethod2)(uint64_t, RustBuffer, RustBuffer* _Nonnull, 
         RustCallStatus *_Nonnull uniffiCallStatus
     );
 
@@ -326,7 +333,8 @@ typedef struct UniffiVTableCallbackInterfaceTransferObserver {
     UniffiCallbackInterfaceFree _Nonnull uniffiFree;
     UniffiCallbackInterfaceClone _Nonnull uniffiClone;
     UniffiCallbackInterfaceTransferObserverMethod0 _Nonnull onUpdate;
-    UniffiCallbackInterfaceTransferObserverMethod1 _Nonnull onConflict;
+    UniffiCallbackInterfaceTransferObserverMethod1 _Nonnull onSaved;
+    UniffiCallbackInterfaceTransferObserverMethod2 _Nonnull onConflict;
 } UniffiVTableCallbackInterfaceTransferObserver;
 
 #endif
@@ -410,6 +418,11 @@ void uniffi_hop_core_fn_init_callback_vtable_transferobserver(const UniffiVTable
 void uniffi_hop_core_fn_method_transferobserver_on_update(uint64_t ptr, RustBuffer update, RustCallStatus *_Nonnull out_status
 );
 #endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_HOP_CORE_FN_METHOD_TRANSFEROBSERVER_ON_SAVED
+#define UNIFFI_FFIDEF_UNIFFI_HOP_CORE_FN_METHOD_TRANSFEROBSERVER_ON_SAVED
+void uniffi_hop_core_fn_method_transferobserver_on_saved(uint64_t ptr, uint64_t transfer_id, RustBuffer file, RustCallStatus *_Nonnull out_status
+);
+#endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_HOP_CORE_FN_METHOD_TRANSFEROBSERVER_ON_CONFLICT
 #define UNIFFI_FFIDEF_UNIFFI_HOP_CORE_FN_METHOD_TRANSFEROBSERVER_ON_CONFLICT
 RustBuffer uniffi_hop_core_fn_method_transferobserver_on_conflict(uint64_t ptr, RustBuffer conflict, RustCallStatus *_Nonnull out_status
@@ -483,6 +496,11 @@ uint64_t uniffi_hop_core_fn_method_connection_set_permissions(uint64_t ptr, Rust
 #ifndef UNIFFI_FFIDEF_UNIFFI_HOP_CORE_FN_METHOD_CONNECTION_SITE
 #define UNIFFI_FFIDEF_UNIFFI_HOP_CORE_FN_METHOD_CONNECTION_SITE
 RustBuffer uniffi_hop_core_fn_method_connection_site(uint64_t ptr, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_HOP_CORE_FN_METHOD_CONNECTION_STAT
+#define UNIFFI_FFIDEF_UNIFFI_HOP_CORE_FN_METHOD_CONNECTION_STAT
+uint64_t uniffi_hop_core_fn_method_connection_stat(uint64_t ptr, RustBuffer path
 );
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_HOP_CORE_FN_CLONE_TRANSFERQUEUE
@@ -578,6 +596,11 @@ uint64_t uniffi_hop_core_fn_method_transferqueue_sync(uint64_t ptr, RustBuffer s
 #ifndef UNIFFI_FFIDEF_UNIFFI_HOP_CORE_FN_METHOD_TRANSFERQUEUE_UPLOAD
 #define UNIFFI_FFIDEF_UNIFFI_HOP_CORE_FN_METHOD_TRANSFERQUEUE_UPLOAD
 RustBuffer uniffi_hop_core_fn_method_transferqueue_upload(uint64_t ptr, RustBuffer site, RustBuffer secret, RustBuffer local_paths, RustBuffer remote_dir, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_HOP_CORE_FN_METHOD_TRANSFERQUEUE_UPLOAD_EDITED
+#define UNIFFI_FFIDEF_UNIFFI_HOP_CORE_FN_METHOD_TRANSFERQUEUE_UPLOAD_EDITED
+uint64_t uniffi_hop_core_fn_method_transferqueue_upload_edited(uint64_t ptr, RustBuffer site, RustBuffer secret, RustBuffer local_path, RustBuffer opened, RustCallStatus *_Nonnull out_status
 );
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_HOP_CORE_FN_FUNC_CLEAR_CONNECTION_LOG
@@ -1199,6 +1222,12 @@ uint16_t uniffi_hop_core_checksum_method_transferobserver_on_update(void
     
 );
 #endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_HOP_CORE_CHECKSUM_METHOD_TRANSFEROBSERVER_ON_SAVED
+#define UNIFFI_FFIDEF_UNIFFI_HOP_CORE_CHECKSUM_METHOD_TRANSFEROBSERVER_ON_SAVED
+uint16_t uniffi_hop_core_checksum_method_transferobserver_on_saved(void
+    
+);
+#endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_HOP_CORE_CHECKSUM_METHOD_TRANSFEROBSERVER_ON_CONFLICT
 #define UNIFFI_FFIDEF_UNIFFI_HOP_CORE_CHECKSUM_METHOD_TRANSFEROBSERVER_ON_CONFLICT
 uint16_t uniffi_hop_core_checksum_method_transferobserver_on_conflict(void
@@ -1274,6 +1303,12 @@ uint16_t uniffi_hop_core_checksum_method_connection_set_permissions(void
 #ifndef UNIFFI_FFIDEF_UNIFFI_HOP_CORE_CHECKSUM_METHOD_CONNECTION_SITE
 #define UNIFFI_FFIDEF_UNIFFI_HOP_CORE_CHECKSUM_METHOD_CONNECTION_SITE
 uint16_t uniffi_hop_core_checksum_method_connection_site(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_HOP_CORE_CHECKSUM_METHOD_CONNECTION_STAT
+#define UNIFFI_FFIDEF_UNIFFI_HOP_CORE_CHECKSUM_METHOD_CONNECTION_STAT
+uint16_t uniffi_hop_core_checksum_method_connection_stat(void
     
 );
 #endif
@@ -1370,6 +1405,12 @@ uint16_t uniffi_hop_core_checksum_method_transferqueue_sync(void
 #ifndef UNIFFI_FFIDEF_UNIFFI_HOP_CORE_CHECKSUM_METHOD_TRANSFERQUEUE_UPLOAD
 #define UNIFFI_FFIDEF_UNIFFI_HOP_CORE_CHECKSUM_METHOD_TRANSFERQUEUE_UPLOAD
 uint16_t uniffi_hop_core_checksum_method_transferqueue_upload(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_HOP_CORE_CHECKSUM_METHOD_TRANSFERQUEUE_UPLOAD_EDITED
+#define UNIFFI_FFIDEF_UNIFFI_HOP_CORE_CHECKSUM_METHOD_TRANSFERQUEUE_UPLOAD_EDITED
+uint16_t uniffi_hop_core_checksum_method_transferqueue_upload_edited(void
     
 );
 #endif

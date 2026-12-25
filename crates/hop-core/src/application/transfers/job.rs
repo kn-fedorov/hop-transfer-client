@@ -4,6 +4,7 @@ use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 
 use crate::domain::file::{FileEntry, FileVersion, Resume};
+use crate::domain::path;
 use crate::domain::sync::SyncPlan;
 use crate::domain::transfer::TransferDirection;
 
@@ -11,6 +12,8 @@ pub enum Job {
     Upload { local: PathBuf, remote_dir: String },
     Download { entry: FileEntry, local_dir: PathBuf },
     Sync { plan: SyncPlan, name: String },
+    /// Puts an edited copy back in the place of the server file it came from.
+    Edited { local: PathBuf, opened: FileEntry },
 }
 
 impl Job {
@@ -19,6 +22,7 @@ impl Job {
             Job::Upload { local, .. } => local.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default(),
             Job::Download { entry, .. } => entry.name.clone(),
             Job::Sync { name, .. } => name.clone(),
+            Job::Edited { opened, .. } => opened.name.clone(),
         }
     }
     pub fn destination(&self) -> String {
@@ -26,11 +30,12 @@ impl Job {
             Job::Upload { remote_dir, .. } => remote_dir.clone(),
             Job::Download { local_dir, .. } => local_dir.to_string_lossy().into_owned(),
             Job::Sync { plan, .. } => plan.remote_root.clone(),
+            Job::Edited { opened, .. } => path::parent(&opened.path),
         }
     }
     pub fn direction(&self) -> TransferDirection {
         match self {
-            Job::Upload { .. } => TransferDirection::Upload,
+            Job::Upload { .. } | Job::Edited { .. } => TransferDirection::Upload,
             Job::Download { .. } => TransferDirection::Download,
             Job::Sync { plan, .. } => {
                 if plan.only_changes_this_mac() {

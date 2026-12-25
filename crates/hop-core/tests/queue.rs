@@ -491,3 +491,104 @@ fn copies_never_land_on_each_other() {
     got.sort();
     assert_eq!(got, [b"READ.me".to_vec(), b"Read.me".to_vec(), b"read.me".to_vec()]);
 }
+
+/// A server file that was opened, and an edited copy of it here.
+fn edited(server: &Server, dir: &Path) -> (std::path::PathBuf, FileEntry) {
+    server.folder("/www");
+    server.file("/www/run.sh", "old");
+    server.files.lock().unwrap().get_mut("/www/run.sh").unwrap().mode = Some(0o750);
+    let copy = dir.join("run.sh");
+    std::fs::write(&copy, "edited").unwrap();
+    (copy, FileEntry { size: 3, modified: Some(1_700_000_000), permissions: Some(0o750), ..FileEntry::new("/www", "run.sh") })
+}
+
+#[test]
+fn an_edited_file_goes_back_where_it_came_from() {
+    let dir = tempfile::tempdir().unwrap();
+    let (server, w) = (Server::new(), Watcher::new(ConflictAction::Skip, false));
+    let (copy, opened) = edited(&server, dir.path());
+    let q = queue(Arc::new(Dial(server.clone())), w.clone(), 1);
+    // Settings and rules for ordinary uploads don't apply.
+    q.set_options(TransferOptions { conflict: ConflictPolicy::KeepBoth, skip: vec!["*.sh".into()], file_mode: Some(0o600), ..Default::default() });
+
+    let up = w.done(q.upload_edited(site(), None, text(&copy), opened));
+    assert_eq!((up.name.as_str(), up.destination.as_str(), up.files_total), ("run.sh", "/www", 1));
+    assert_eq!((server.read("/www/run.sh").unwrap(), server.node("/www/run.sh").mode), (b"edited".to_vec(), Some(0o750)));
+    assert_eq!(server.names(), ["/www/run.sh"]);
+
+    // What the server has now is what the next edit is compared with.
+    let saved = w.saved.lock().unwrap()[0].1.clone();
+    assert_eq!((saved.size, saved.permissions, saved.path.as_str()), (6, Some(0o750), "/www/run.sh"));
+    std::fs::write(&copy, "edited again").unwrap();
+    w.done(q.upload_edited(site(), None, text(&copy), saved));
+    assert_eq!(server.read("/www/run.sh").unwrap(), b"edited again");
+    assert!(w.conflicts.lock().unwrap().is_empty());
+}
+
+#[test]
+fn asks_before_replacing_a_file_that_changed_on_the_server() {
+    for (answer, left) in [(ConflictAction::Skip, "theirs"), (ConflictAction::KeepBoth, "theirs"), (ConflictAction::Replace, "edited")] {
+        let dir = tempfile::tempdir().unwrap();
+        let (server, w) = (Server::new(), Watcher::new(answer, true));
+        let (copy, opened) = edited(&server, dir.path());
+        server.file("/www/run.sh", "theirs");
+        let q = queue(Arc::new(Dial(server.clone())), w.clone(), 1);
+        // Even when other clashes are settled by themselves.
+        q.set_options(TransferOptions { conflict: ConflictPolicy::Replace, ..Default::default() });
+        w.done(q.upload_edited(site(), None, text(&copy), opened));
+        let asked = w.conflicts.lock().unwrap().clone();
+        assert!(asked.len() == 1 && asked[0].changed_since_opened && asked[0].target_size == 6);
+        assert_eq!(server.read("/www/run.sh").unwrap(), left.as_bytes());
+        assert_eq!(server.names(), ["/www/run.sh"]);
+        assert_eq!(w.saved.lock().unwrap().len(), (answer == ConflictAction::Replace) as usize, "only when it was uploaded");
+    }
+}
+
+#[test]
+fn a_changed_date_alone_is_a_change() {
+    let dir = tempfile::tempdir().unwrap();
+    let (server, w) = (Server::new(), Watcher::new(ConflictAction::Skip, false));
+    let (copy, opened) = edited(&server, dir.path());
+    server.files.lock().unwrap().get_mut("/www/run.sh").unwrap().modified = Some(1_700_000_001);
+    let q = queue(Arc::new(Dial(server.clone())), w.clone(), 1);
+    w.done(q.upload_edited(site(), None, text(&copy), opened));
+    assert_eq!(server.read("/www/run.sh").unwrap(), b"old");
+}
+
+#[test]
+fn an_edited_file_survives_a_dead_line_and_asks_once() {
+    let dir = tempfile::tempdir().unwrap();
+    let (server, w) = (Server::new(), Watcher::new(ConflictAction::Replace, false));
+    let (copy, opened) = edited(&server, dir.path());
+    let data = noise(50_000, 5);
+    std::fs::write(&copy, &data).unwrap();
+    server.file("/www/run.sh", "theirs");
+    server.cuts.lock().unwrap().extend([20_000, 10_000]);
+    let q = queue(Arc::new(Dial(server.clone())), w.clone(), 1);
+    w.done(q.upload_edited(site(), None, text(&copy), opened));
+    assert!(server.read("/www/run.sh").unwrap() == data);
+    assert_eq!(w.conflicts.lock().unwrap().len(), 1);
+}
+
+#[test]
+fn a_file_gone_from_the_server_is_put_back_and_any_doubt_stops_it() {
+    let dir = tempfile::tempdir().unwrap();
+    let (server, w) = (Server::new(), Watcher::new(ConflictAction::Skip, false));
+    let (copy, opened) = edited(&server, dir.path());
+    server.files.lock().unwrap().remove("/www/run.sh");
+    let q = queue(Arc::new(Dial(server.clone())), w.clone(), 1);
+    w.done(q.upload_edited(site(), None, text(&copy), opened.clone()));
+    assert_eq!((server.read("/www/run.sh").unwrap(), server.node("/www/run.sh").mode), (b"edited".to_vec(), Some(0o750)));
+
+    // Its folder can't be listed, so nobody knows whether something is there.
+    server.files.lock().unwrap().remove("/www/run.sh");
+    server.list_errors.lock().unwrap().push(HopError::remote("denied"));
+    let id = q.upload_edited(site(), None, text(&copy), opened.clone());
+    assert!(matches!(w.end(id).state, TransferState::Failed { .. }));
+    assert!(server.names().is_empty() && copy.exists());
+
+    // A folder took its name.
+    server.folder("/www/run.sh");
+    let id = q.upload_edited(site(), None, text(&copy), opened);
+    assert!(matches!(w.end(id).state, TransferState::Failed { .. }));
+}

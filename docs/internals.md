@@ -49,18 +49,37 @@ path, a transfer's id, a new key. Transfer progress comes back as events.
 ### Where data is kept
 
 Everything Hop keeps for you is in one container, `~/Library/Application Support/Hop`,
-open to your account only: `sites.json`, `known_hosts`, `keys/`, `tags.json`, `rules.json`
-and `folders.json`. As with other Mac apps:
+open to your account only: `sites.json`, `known_hosts`, `keys/`, `tags.json`, `rules.json`,
+`folders.json` and `opened.json`. As with other Mac apps:
 
 - passwords and the passcode's hash are in the Keychain
 - switches, numbers and window positions are in `~/Library/Preferences/app.hop.Hop.plist`,
   and never name a server or a file
-- copies of server files you opened are in `~/Library/Caches/Hop`, for a week
+- copies of server files you opened are in `Opened/` next to those files, readable by other
+  apps, as they have to open them. Not in Caches, which macOS may empty
+- files on their way between two servers are in `~/Library/Caches/Hop`, for a week at most
 
 The container isn't encrypted yet (the disk is, with FileVault). It is made ready for it:
 all its files are read and written in `crates/hop-core/src/infrastructure/container.rs`
 only, which a test checks, so encryption with a key from the Keychain goes in there.
 New data that names servers or files belongs in the container (`DataKind`).
+
+### Files opened in other apps
+
+`Application/OpenedFiles.swift` follows every copy Hop made to open a server file. Its list,
+`opened.json`, has what the server's file looked like when it was opened or last uploaded, and
+which version of the copy that was.
+
+- File events for the whole `Opened` folder say when to look. A copy counts as saved when its
+  size or date differs, so it doesn't matter whether an app writes to it or replaces it.
+- An upload (`application/transfers/edited.rs`) compares the server's file with the one in the
+  list first. If its size or date differs, it asks, whatever the setting for clashes says.
+- A week after its last use a copy is removed, but only if the list shows that the server has
+  that version and nothing else was saved in its folder. Without a list nothing is removed.
+- An upload you stop, or a question answered with Don't upload, leaves that version on this
+  Mac. Opening the file again opens that copy. The next save is uploaded as usual.
+- A reset removes the copies without changes. Uninstalling removes all of them, and says so
+  when some have changes.
 
 ### Moving from Drift
 

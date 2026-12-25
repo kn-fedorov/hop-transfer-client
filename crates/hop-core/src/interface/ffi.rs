@@ -239,6 +239,12 @@ impl Connection {
         on_runtime(async move { q.list(&path).await }).await
     }
 
+    /// What one file or folder looks like on the server now.
+    pub async fn stat(&self, path: String) -> Result<FileEntry> {
+        let q = self.queries.clone();
+        on_runtime(async move { q.stat(&path).await }).await
+    }
+
     /// Compares `local_root` on this Mac with `remote_root` here and lists what a sync would do.
     pub async fn plan_sync(&self, local_root: String, remote_root: String, options: SyncOptions) -> Result<SyncPlan> {
         let q = self.queries.clone();
@@ -339,6 +345,12 @@ impl TransferQueue {
     /// Downloads remote files or folders into the local folder `local_dir`. Returns one id per item.
     pub fn download(&self, site: Site, secret: Option<String>, entries: Vec<FileEntry>, local_dir: String) -> Vec<u64> {
         self.service.download(site, secret, entries, local_dir)
+    }
+
+    /// Puts an edited copy back in the place of the server file `opened`, as it was when it was
+    /// opened or last uploaded, keeping its permissions. Asks first when it has changed since.
+    pub fn upload_edited(&self, site: Site, secret: Option<String>, local_path: String, opened: FileEntry) -> u64 {
+        self.service.upload_edited(site, secret, local_path, opened)
     }
 
     /// Runs a sync plan from `Connection::plan_sync` as one transfer. `name` is shown in the list.

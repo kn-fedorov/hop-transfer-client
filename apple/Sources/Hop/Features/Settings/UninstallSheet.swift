@@ -19,7 +19,7 @@ struct UninstallSheet: View {
             .interactiveDismissDisabled()
         } else {
             HopAlert(tone: .danger, symbol: "trash", title: "Uninstall Hop?",
-                       message: "This stops transfers, removes your saved servers, passwords, Hop’s keys, settings and copies of server files you opened, and moves Hop to the Trash. Your other files, keys in ~/.ssh and your servers stay as they are.") {
+                       message: "This stops transfers, removes your saved servers, passwords, Hop’s keys, settings and copies of server files you opened, and moves Hop to the Trash. Your other files, keys in ~/.ssh and your servers stay as they are.\(edits)") {
                 if let problem { Problem(problem) }
             } actions: {
                 Button("Cancel") { dismiss() }.buttonStyle(.bordered).keyboardShortcut(.cancelAction)
@@ -28,6 +28,14 @@ struct UninstallSheet: View {
             }
             .disabled(working)
             .interactiveDismissDisabled(working)
+        }
+    }
+
+    private var edits: String {
+        switch app.opened.edited {
+        case 0: ""
+        case 1: " One file you edited hasn’t been uploaded, and its changes would be lost."
+        case let n: " \(n) files you edited haven’t been uploaded, and their changes would be lost."
         }
     }
 

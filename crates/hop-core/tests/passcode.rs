@@ -198,7 +198,7 @@ fn a_reset_removes_what_hop_saved_and_nothing_else() {
     assert!(h.vault.secrets.lock().unwrap().is_empty());
     assert!(!h.reset.passcode.is_set().unwrap());
     assert!(h.reset.log.lines(None).is_empty());
-    for gone in ["Hop/keys/mine", "Hop/keys/mine.pub", "Hop/keys/link", "Hop/known_hosts", "Hop/tags.json", "Hop/rules.json", "Hop/folders.json"] {
+    for gone in ["Hop/keys/mine", "Hop/keys/mine.pub", "Hop/keys/link", "Hop/known_hosts", "Hop/tags.json", "Hop/rules.json", "Hop/folders.json", "Hop/opened.json"] {
         assert!(std::fs::symlink_metadata(at(gone)).is_err(), "{gone} is still there");
     }
     assert_eq!(std::fs::read(at("ssh/own")).unwrap(), before);

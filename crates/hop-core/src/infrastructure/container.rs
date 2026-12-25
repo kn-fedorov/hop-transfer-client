@@ -55,6 +55,7 @@ impl AppDataFiles {
             DataKind::Tags => "tags.json",
             DataKind::Rules => "rules.json",
             DataKind::Folders => "folders.json",
+            DataKind::Opened => "opened.json",
         })
     }
 }

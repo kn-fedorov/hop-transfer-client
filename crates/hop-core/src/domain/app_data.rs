@@ -10,10 +10,12 @@ pub enum DataKind {
     Rules,
     /// Names of server folders with nothing in them yet.
     Folders,
+    /// Server files opened in other apps, and which of their copies are uploaded.
+    Opened,
 }
 
 impl DataKind {
-    pub const ALL: [DataKind; 3] = [DataKind::Tags, DataKind::Rules, DataKind::Folders];
+    pub const ALL: [DataKind; 4] = [DataKind::Tags, DataKind::Rules, DataKind::Folders, DataKind::Opened];
 }
 
 pub trait AppData: Send + Sync {

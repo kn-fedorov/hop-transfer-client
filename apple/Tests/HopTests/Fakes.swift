@@ -89,6 +89,11 @@ final class FakeConnection: ConnectionProtocol, @unchecked Sendable {
         if let chmodError { throw chmodError }
     }
     func site() -> Site { to }
+    func stat(path: String) async throws -> FileEntry {
+        try note("stat \(path)")
+        guard let f = folders[FilePath.parent(of: path)]?.first(where: { $0.path == path }) else { throw HopError.Remote(message: "no \(path)") }
+        return f
+    }
 }
 
 final class FakeConnector: Connector {
@@ -139,6 +144,10 @@ final class FakeQueue: TransferQueueProtocol, @unchecked Sendable {
     func setOptions(options: TransferOptions) { self.options[""] = options }
     func setSiteOptions(siteId: String, options: TransferOptions) { self.options[siteId] = options }
     func sync(site: Site, secret: String?, plan: SyncPlan, name: String) -> UInt64 { calls.append(name); return id() }
+    func uploadEdited(site: Site, secret: String?, localPath: String, opened: FileEntry) -> UInt64 {
+        calls.append("edited \(localPath) to \(opened.path) \(opened.size) \(secret ?? "-")")
+        return id()
+    }
     func upload(site: Site, secret: String?, localPaths: [String], remoteDir: String) -> [UInt64] {
         calls.append("upload \(localPaths) to \(remoteDir) \(secret ?? "-")")
         return localPaths.map { _ in id() }
@@ -285,6 +294,7 @@ final class FakePreferences: Preferences {
     var askBeforeDelete = true
     var downloadsOnDoubleClick = false
     var notifyWhenDone = true
+    var uploadsEdits = true
     var autoLock = AutoLock.standard
     var unlocksWithTouchID = false
     var asksForFolderAccess = true
@@ -326,6 +336,28 @@ final class FakeWorkspace: Workspace {
     func discardCopy(_ path: String) {}
 }
 
+/// Copies as a table: the test "saves" one by giving it another version.
+@MainActor
+final class FakeCopies: OpenedCopies {
+    var list: [OpenedFile] = []
+    var versions: [String: CopyVersion] = [:]
+    var removed: [String] = []
+    var error: HopError?
+    var changed: (@MainActor () -> Void)?
+    nonisolated init() {}
+    func saved() throws -> [OpenedFile] { if let error { throw error }; return list }
+    func version(of path: String) -> CopyVersion? { versions[path] }
+    func save(_ files: [OpenedFile]) throws { list = files }
+    func makeFolder() -> String { "/opened" }
+    func remove(_ copy: String) -> Bool { removed.append(copy); versions[copy] = nil; return true }
+    func watch(_ changed: @escaping @MainActor () -> Void) { self.changed = changed }
+    /// An app saves the copy.
+    func edit(_ path: String, _ n: Int) {
+        versions[path] = CopyVersion(size: UInt64(n), seconds: n, nanoseconds: 0)
+        changed?()
+    }
+}
+
 @MainActor
 final class FakeNotifier: Notifier {
     var said: [String] = []
@@ -344,19 +376,23 @@ final class FakeNetwork: Hop.Network {
 struct TestApp {
     let connector = FakeConnector(), queue = FakeQueue(), store = FakeServers(), secrets = FakeSecrets(), keys = FakeKeys()
     let rules = FakeRules(), tags = FakeTags(), preferences = FakePreferences(), workspace = FakeWorkspace(), notifier = FakeNotifier(), log = FakeLog()
-    let network = FakeNetwork()
+    let network = FakeNetwork(), copies: FakeCopies
     let passcode = FakePasscode(), fingerprint = FakeFingerprint(), presence = FakePresence(), data = FakeData(), installation = FakeInstallation()
     let app: AppModel
 
-    init(sites: [Site] = [], rules kept: [Rule] = [], passcode code: String? = nil, touchID: Bool = false) {
+    init(sites: [Site] = [], rules kept: [Rule] = [], passcode code: String? = nil, touchID: Bool = false, copies: FakeCopies = FakeCopies()) {
+        self.copies = copies
         store.saved = sites
         rules.kept = kept
         passcode.code = code
         fingerprint.available = touchID
         preferences.unlocksWithTouchID = touchID
         let toasts = Toasts()
-        app = AppModel(servers: ServerLibrary(store: store, secrets: secrets),
-                       transfers: TransferCenter(queue: queue, toasts: toasts, notifier: notifier, workspace: workspace),
+        let servers = ServerLibrary(store: store, secrets: secrets)
+        let transfers = TransferCenter(queue: queue, toasts: toasts, notifier: notifier, workspace: workspace)
+        let opened = OpenedFiles(copies: copies, transfers: transfers, servers: servers, workspace: workspace, preferences: preferences, toasts: toasts, notifier: notifier)
+        opened.settling = .milliseconds(5)
+        app = AppModel(servers: servers, transfers: transfers, opened: opened,
                        keys: KeyLibrary(store: keys), rules: RuleLibrary(store: rules), tags: TagLibrary(files: tags), log: log,
                        prompts: Prompts(), toasts: toasts, preferences: preferences, workspace: workspace, connector: connector, network: network,
                        lock: AppLock(store: passcode, fingerprint: fingerprint, presence: presence, preferences: preferences), savedData: data, installation: installation)

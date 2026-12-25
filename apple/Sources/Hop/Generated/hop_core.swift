@@ -640,6 +640,11 @@ public protocol ConnectionProtocol: AnyObject, Sendable {
     
     func site()  -> Site
     
+    /**
+     * What one file or folder looks like on the server now.
+     */
+    func stat(path: String) async throws  -> FileEntry
+    
 }
 /**
  * An open connection used for browsing one pane.
@@ -882,6 +887,26 @@ open func site() -> Site  {
             self.uniffiCloneHandle(),$0
     )
 })
+}
+    
+    /**
+     * What one file or folder looks like on the server now.
+     */
+open func stat(path: String)async throws  -> FileEntry  {
+    return
+        try  await uniffiRustCallAsync(
+            rustFutureFunc: {
+                uniffi_hop_core_fn_method_connection_stat(
+                    self.uniffiCloneHandle(),
+                    FfiConverterString.lower(path)
+                )
+            },
+            pollFunc: ffi_hop_core_rust_future_poll_rust_buffer,
+            completeFunc: ffi_hop_core_rust_future_complete_rust_buffer,
+            freeFunc: ffi_hop_core_rust_future_free_rust_buffer,
+            liftFunc: FfiConverterTypeFileEntry_lift,
+            errorHandler: FfiConverterTypeHopError_lift
+        )
 }
     
 
@@ -1514,6 +1539,12 @@ public protocol TransferObserver: AnyObject, Sendable {
     func onUpdate(update: TransferUpdate) 
     
     /**
+     * An edited file is on the server, and this is what it looks like there now. Comes before
+     * the transfer's last update; an edited file that was left out never gets one.
+     */
+    func onSaved(transferId: UInt64, file: FileEntry) 
+    
+    /**
      * Called from a worker thread when `ConflictPolicy::Ask` meets a clash; may block until answered.
      */
     func onConflict(conflict: TransferConflict)  -> ConflictReply
@@ -1584,6 +1615,19 @@ open func onUpdate(update: TransferUpdate)  {try! rustCall() {
 }
     
     /**
+     * An edited file is on the server, and this is what it looks like there now. Comes before
+     * the transfer's last update; an edited file that was left out never gets one.
+     */
+open func onSaved(transferId: UInt64, file: FileEntry)  {try! rustCall() {
+    uniffi_hop_core_fn_method_transferobserver_on_saved(
+            self.uniffiCloneHandle(),
+        FfiConverterUInt64.lower(transferId),
+        FfiConverterTypeFileEntry_lower(file),$0
+    )
+}
+}
+    
+    /**
      * Called from a worker thread when `ConflictPolicy::Ask` meets a clash; may block until answered.
      */
 open func onConflict(conflict: TransferConflict) -> ConflictReply  {
@@ -1636,6 +1680,32 @@ fileprivate struct UniffiCallbackInterfaceTransferObserver {
                 }
                 return uniffiObj.onUpdate(
                      update: try FfiConverterTypeTransferUpdate_lift(update)
+                )
+            }
+
+            
+            let writeReturn = { () }
+            uniffiTraitInterfaceCall(
+                callStatus: uniffiCallStatus,
+                makeCall: makeCall,
+                writeReturn: writeReturn
+            )
+        },
+        onSaved: { (
+            uniffiHandle: UInt64,
+            transferId: UInt64,
+            file: RustBuffer,
+            uniffiOutReturn: UnsafeMutableRawPointer,
+            uniffiCallStatus: UnsafeMutablePointer<RustCallStatus>
+        ) in
+            let makeCall = {
+                () throws -> () in
+                guard let uniffiObj = try? FfiConverterTypeTransferObserver.handleMap.get(handle: uniffiHandle) else {
+                    throw UniffiInternalError.unexpectedStaleHandle
+                }
+                return uniffiObj.onSaved(
+                     transferId: try FfiConverterUInt64.lift(transferId),
+                     file: try FfiConverterTypeFileEntry_lift(file)
                 )
             }
 
@@ -1822,6 +1892,12 @@ public protocol TransferQueueProtocol: AnyObject, Sendable {
      * Uploads local files or folders into `remote_dir` on `site`. Returns one id per item.
      */
     func upload(site: Site, secret: String?, localPaths: [String], remoteDir: String)  -> [UInt64]
+    
+    /**
+     * Puts an edited copy back in the place of the server file `opened`, as it was when it was
+     * opened or last uploaded, keeping its permissions. Asks first when it has changed since.
+     */
+    func uploadEdited(site: Site, secret: String?, localPath: String, opened: FileEntry)  -> UInt64
     
 }
 /**
@@ -2062,6 +2138,22 @@ open func upload(site: Site, secret: String?, localPaths: [String], remoteDir: S
         FfiConverterOptionString.lower(secret),
         FfiConverterSequenceString.lower(localPaths),
         FfiConverterString.lower(remoteDir),$0
+    )
+})
+}
+    
+    /**
+     * Puts an edited copy back in the place of the server file `opened`, as it was when it was
+     * opened or last uploaded, keeping its permissions. Asks first when it has changed since.
+     */
+open func uploadEdited(site: Site, secret: String?, localPath: String, opened: FileEntry) -> UInt64  {
+    return try!  FfiConverterUInt64.lift(try! rustCall() {
+    uniffi_hop_core_fn_method_transferqueue_upload_edited(
+            self.uniffiCloneHandle(),
+        FfiConverterTypeSite_lower(site),
+        FfiConverterOptionString.lower(secret),
+        FfiConverterString.lower(localPath),
+        FfiConverterTypeFileEntry_lower(opened),$0
     )
 })
 }
@@ -2948,13 +3040,22 @@ public struct TransferConflict: Equatable, Hashable {
      * How many clashes this transfer has found so far, this one included.
      */
     public var count: UInt64
+    /**
+     * The source is an edited copy of the target, which changed since it was opened. The
+     * answers are then `Replace` and `Skip`; anything but `Replace` leaves the target alone.
+     */
+    public var changedSinceOpened: Bool
 
     // Default memberwise initializers are never public by default, so we
     // declare one manually.
     public init(transferId: UInt64, name: String, direction: TransferDirection, sourceSize: UInt64, sourceModified: Int64?, targetSize: UInt64, targetModified: Int64?, 
         /**
          * How many clashes this transfer has found so far, this one included.
-         */count: UInt64) {
+         */count: UInt64, 
+        /**
+         * The source is an edited copy of the target, which changed since it was opened. The
+         * answers are then `Replace` and `Skip`; anything but `Replace` leaves the target alone.
+         */changedSinceOpened: Bool) {
         self.transferId = transferId
         self.name = name
         self.direction = direction
@@ -2963,6 +3064,7 @@ public struct TransferConflict: Equatable, Hashable {
         self.targetSize = targetSize
         self.targetModified = targetModified
         self.count = count
+        self.changedSinceOpened = changedSinceOpened
     }
 
     
@@ -2988,7 +3090,8 @@ public struct FfiConverterTypeTransferConflict: FfiConverterRustBuffer {
                 sourceModified: FfiConverterOptionInt64.read(from: &buf), 
                 targetSize: FfiConverterUInt64.read(from: &buf), 
                 targetModified: FfiConverterOptionInt64.read(from: &buf), 
-                count: FfiConverterUInt64.read(from: &buf)
+                count: FfiConverterUInt64.read(from: &buf), 
+                changedSinceOpened: FfiConverterBool.read(from: &buf)
         )
     }
 
@@ -3001,6 +3104,7 @@ public struct FfiConverterTypeTransferConflict: FfiConverterRustBuffer {
         FfiConverterUInt64.write(value.targetSize, into: &buf)
         FfiConverterOptionInt64.write(value.targetModified, into: &buf)
         FfiConverterUInt64.write(value.count, into: &buf)
+        FfiConverterBool.write(value.changedSinceOpened, into: &buf)
     }
 }
 
@@ -3516,6 +3620,10 @@ public enum DataKind: Equatable, Hashable {
      * Names of server folders with nothing in them yet.
      */
     case folders
+    /**
+     * Server files opened in other apps, and which of their copies are uploaded.
+     */
+    case opened
 
 
 
@@ -3543,6 +3651,8 @@ public struct FfiConverterTypeDataKind: FfiConverterRustBuffer {
         
         case 3: return .folders
         
+        case 4: return .opened
+        
         default: throw UniffiInternalError.unexpectedEnumCase
         }
     }
@@ -3561,6 +3671,10 @@ public struct FfiConverterTypeDataKind: FfiConverterRustBuffer {
         
         case .folders:
             writeInt(&buf, Int32(3))
+        
+        
+        case .opened:
+            writeInt(&buf, Int32(4))
         
         }
     }
@@ -5455,7 +5569,10 @@ private let initializationResult: InitializationResult = {
     if (uniffi_hop_core_checksum_method_transferobserver_on_update() != 27480) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_hop_core_checksum_method_transferobserver_on_conflict() != 47047) {
+    if (uniffi_hop_core_checksum_method_transferobserver_on_saved() != 9041) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_hop_core_checksum_method_transferobserver_on_conflict() != 36715) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_hop_core_checksum_method_connection_close() != 3038) {
@@ -5492,6 +5609,9 @@ private let initializationResult: InitializationResult = {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_hop_core_checksum_method_connection_site() != 61287) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_hop_core_checksum_method_connection_stat() != 5622) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_hop_core_checksum_method_transferqueue_cancel() != 14068) {
@@ -5540,6 +5660,9 @@ private let initializationResult: InitializationResult = {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_hop_core_checksum_method_transferqueue_upload() != 48499) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_hop_core_checksum_method_transferqueue_upload_edited() != 63654) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_hop_core_checksum_constructor_transferqueue_new() != 35570) {

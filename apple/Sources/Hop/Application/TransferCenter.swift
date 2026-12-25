@@ -10,8 +10,21 @@ final class TransferCenter {
     private(set) var finishedFiles: [UInt64: [String]] = [:]
     /// Bumped whenever a transfer finishes, so panes can refresh.
     private(set) var completed = 0
-    /// Downloads to open once they finish (transfer id to local file). Kept after a failure, for Retry.
-    @ObservationIgnored private var openWhenDone: [UInt64: String] = [:]
+    /// Downloads to open once they finish, by transfer id. Kept after a failure, for Retry.
+    @ObservationIgnored private var openWhenDone: [UInt64: Opening] = [:]
+    /// Uploads of edited files: transfer id to the copy on this Mac. Kept after a failure too.
+    @ObservationIgnored private var edits: [UInt64: String] = [:]
+    /// Edited files that reached their server, until the transfer's last update.
+    @ObservationIgnored private var savedEdits: [UInt64: FileEntry] = [:]
+    /// Follows the files that were opened, and their edits.
+    @ObservationIgnored weak var opened: OpenedFiles?
+
+    private struct Opening {
+        let entry: FileEntry
+        let copy: String
+        let site: Site
+        let secret: String?
+    }
 
     /// Transfers that were removed while they ran; what they still report is ignored.
     @ObservationIgnored private var removed: Set<UInt64> = []
@@ -56,10 +69,16 @@ final class TransferCenter {
     }
 
     /// Downloads a file to a private folder and opens it when it arrives.
-    func open(_ entry: FileEntry, from site: Site, secret: String?) {
-        let folder = workspace.makeOpeningFolder()
+    func open(_ entry: FileEntry, in folder: String, from site: Site, secret: String?) {
         let ids = queue.download(site: site, secret: secret, entries: [entry], localDir: folder)
-        if let id = ids.first { openWhenDone[id] = folder + "/" + entry.name }
+        if let id = ids.first { openWhenDone[id] = Opening(entry: entry, copy: folder + "/" + entry.name, site: site, secret: secret) }
+    }
+
+    /// Puts an edited copy back in the place of the server file it came from.
+    func uploadEdited(_ copy: String, of entry: FileEntry, on site: Site, secret: String?) -> UInt64 {
+        let id = queue.uploadEdited(site: site, secret: secret, localPath: copy, opened: entry)
+        edits[id] = copy
+        return id
     }
 
     /// Downloads an item into a folder and returns when it is there.
@@ -98,7 +117,11 @@ final class TransferCenter {
     /// Starts a failed or stopped transfer again; its row is replaced by the new one.
     func retry(_ transfer: TransferUpdate) {
         guard let newID = queue.retry(id: transfer.id) else { return }
-        if let path = openWhenDone.removeValue(forKey: transfer.id) { openWhenDone[newID] = path }
+        if let opening = openWhenDone.removeValue(forKey: transfer.id) { openWhenDone[newID] = opening }
+        if let copy = edits.removeValue(forKey: transfer.id) {
+            edits[newID] = copy
+            opened?.began(copy, id: newID)
+        }
         finishedFiles[transfer.id] = nil
         all.removeAll { $0.id == transfer.id }
     }
@@ -112,6 +135,7 @@ final class TransferCenter {
     func remove(_ transfer: TransferUpdate) {
         guard !transfer.state.isActive else { return }
         openWhenDone[transfer.id] = nil
+        edits[transfer.id] = nil
         finishedFiles[transfer.id] = nil
         queue.forget(id: transfer.id)
         all.removeAll { $0.id == transfer.id }
@@ -125,6 +149,8 @@ final class TransferCenter {
             if t.state.isActive { removed.insert(t.id) } else { queue.forget(id: t.id) }
         }
         openWhenDone = [:]
+        (edits, savedEdits) = ([:], [:])
+        opened?.transfersRemoved()
         waitingToOpen = []
         waiting.values.forEach { $0.resume(throwing: CancellationError()) }
         waiting = [:]
@@ -141,6 +167,7 @@ final class TransferCenter {
     func clearFinished() {
         for t in finished {
             openWhenDone[t.id] = nil
+            edits[t.id] = nil
             finishedFiles[t.id] = nil
             queue.forget(id: t.id)
         }
@@ -183,6 +210,9 @@ final class TransferCenter {
         }
     }
 
+    /// An edited file is on its server, and looks like this there now.
+    func saved(_ id: UInt64, as file: FileEntry) { savedEdits[id] = file }
+
     private func tellWaiting(_ t: TransferUpdate) {
         guard let continuation = waiting.removeValue(forKey: t.id) else { return }
         switch t.state {
@@ -193,12 +223,18 @@ final class TransferCenter {
     }
 
     private func finished(_ t: TransferUpdate) {
+        if let copy = edits[t.id] {
+            if t.state == .done { edits[t.id] = nil }
+            opened?.ended(copy, t, saved: savedEdits.removeValue(forKey: t.id))
+            return
+        }
         let folder = (t.destination as NSString).lastPathComponent
         let files = t.filesTotal == 1 ? "1 file" : "\(t.filesDone) files"
         switch t.state {
         case .done:
-            if let path = openWhenDone.removeValue(forKey: t.id) {
-                if isPrivate { waitingToOpen.append(path) } else { workspace.open(path) }
+            if let file = openWhenDone.removeValue(forKey: t.id) {
+                opened?.arrived(file.entry, at: file.copy, from: file.site, secret: file.secret)
+                if isPrivate { waitingToOpen.append(file.copy) } else { workspace.open(file.copy) }
                 return
             }
             let title = t.direction == .upload ? "Upload complete" : "Download complete"

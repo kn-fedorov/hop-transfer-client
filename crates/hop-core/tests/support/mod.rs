@@ -271,12 +271,13 @@ fn entry(p: &str, n: &Node) -> FileEntry {
 pub struct Watcher {
     pub updates: Mutex<Vec<TransferUpdate>>,
     pub conflicts: Mutex<Vec<TransferConflict>>,
+    pub saved: Mutex<Vec<(u64, FileEntry)>>,
     pub answer: ConflictReply,
 }
 
 impl Watcher {
     pub fn new(action: ConflictAction, apply_to_all: bool) -> Arc<Self> {
-        Arc::new(Watcher { updates: Mutex::default(), conflicts: Mutex::default(), answer: ConflictReply { action, apply_to_all } })
+        Arc::new(Watcher { updates: Mutex::default(), conflicts: Mutex::default(), saved: Mutex::default(), answer: ConflictReply { action, apply_to_all } })
     }
     pub fn wait(&self, what: &str, f: impl Fn(&TransferUpdate) -> bool) -> TransferUpdate {
         let end = Instant::now() + Duration::from_secs(110);
@@ -306,6 +307,9 @@ impl Watcher {
 impl TransferObserver for Watcher {
     fn on_update(&self, u: TransferUpdate) {
         self.updates.lock().unwrap().push(u);
+    }
+    fn on_saved(&self, id: u64, file: FileEntry) {
+        self.saved.lock().unwrap().push((id, file));
     }
     fn on_conflict(&self, c: TransferConflict) -> ConflictReply {
         self.conflicts.lock().unwrap().push(c);

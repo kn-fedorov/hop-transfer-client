@@ -224,10 +224,10 @@ struct TransferCenterTests {
 
     @Test func opensADownloadOnceItArrives() {
         let t = TestApp(), c = t.app.transfers
-        c.open(file("/srv/a.txt"), from: server("s"), secret: nil)
+        t.app.opened.open(file("/srv/a.txt"), from: server("s"), secret: nil)
         c.apply(transfer(1, .running, .download)); c.apply(transfer(1, .failed(message: "no"), .download))
         #expect(t.workspace.calls.isEmpty)
-        c.open(file("/srv/a.txt"), from: server("s"), secret: nil)
+        t.app.opened.open(file("/srv/a.txt"), from: server("s"), secret: nil)
         c.apply(transfer(2, .running, .download)); c.apply(transfer(2, .done, .download))
         #expect(t.workspace.calls == ["open /opened/a.txt"])
     }
@@ -235,7 +235,7 @@ struct TransferCenterTests {
     /// Retry on a file that was to be opened still opens it.
     @Test func retryStillOpens() {
         let t = TestApp(), c = t.app.transfers
-        c.open(file("/srv/a.txt"), from: server("s"), secret: nil)
+        t.app.opened.open(file("/srv/a.txt"), from: server("s"), secret: nil)
         c.apply(transfer(1, .running, .download)); c.apply(transfer(1, .failed(message: "no"), .download))
         c.retry(c.all[0])
         c.apply(transfer(102, .running, .download)); c.apply(transfer(102, .done, .download))

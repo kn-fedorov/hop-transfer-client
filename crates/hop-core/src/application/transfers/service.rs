@@ -16,7 +16,7 @@ use super::lanes::Lanes;
 use super::limiter::Limiter;
 use super::pool::Pool;
 use super::tracker::Tracker;
-use super::{download, sync, upload};
+use super::{download, edited, sync, upload};
 use crate::domain::connection::Connector;
 use crate::domain::error::{HopError, Result};
 use crate::domain::file::{FileEntry, Resume};
@@ -139,6 +139,12 @@ impl TransferService {
     /// Carries out a sync plan as one transfer. `name` is shown in the list.
     pub fn sync(&self, site: Site, secret: Option<String>, plan: SyncPlan, name: String) -> u64 {
         self.add(site, secret, Job::Sync { plan, name })
+    }
+
+    /// Puts an edited copy back in the place of the server file `opened`, as it was when it was
+    /// opened or last uploaded. Asks first when the server's file has changed since.
+    pub fn upload_edited(&self, site: Site, secret: Option<String>, local: String, opened: FileEntry) -> u64 {
+        self.add(site, secret, Job::Edited { local: PathBuf::from(local), opened })
     }
 
     pub fn cancel(&self, id: u64) {
@@ -437,6 +443,7 @@ impl Run {
             Job::Upload { local, remote_dir } => upload::run(&lanes, local, remote_dir, &self.t).await,
             Job::Download { entry, local_dir } => download::run(&lanes, entry, local_dir, &self.t).await,
             Job::Sync { plan, .. } => sync::run(&lanes, plan, &self.t).await,
+            Job::Edited { local, opened } => edited::run(fs.as_ref(), local, opened, &self.t).await,
         };
         if matches!(&result, Err(e) if e.is_connection_lost()) {
             // Saying goodbye to a server that's gone could wait forever.

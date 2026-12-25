@@ -178,7 +178,7 @@ struct LockTests {
     @Test func transfersGoOnButKeepQuiet() async {
         let t = TestApp(passcode: "1234"), site = server("shop")
         await t.app.lock.unlock(with: "1234")
-        t.app.transfers.open(file("/srv/secret.pdf"), from: site, secret: nil)
+        t.app.opened.open(file("/srv/secret.pdf"), from: site, secret: nil)
         t.app.lock.lock()
         #expect(t.workspace.calls.contains("closePanels"))
         #expect(!t.queue.calls.contains { $0.hasPrefix("pause") || $0.hasPrefix("cancel") })

@@ -280,12 +280,14 @@ struct BatchRenameSheet: View {
 /// "Quit while 3 transfers are running?"
 struct QuitSheet: View {
     let count: Int
+    /// Whether some of them upload edited files.
+    var edits = false
     let answer: (Bool) -> Void
 
     var body: some View {
         HopAlert(tone: .warning, symbol: "power",
                    title: "Quit while \(count) transfer\(count == 1 ? " is" : "s are") running?",
-                   message: "Quitting stops active transfers. You’ll need to restart any unfinished transfers.") {
+                   message: "Quitting stops active transfers. You’ll need to restart any unfinished transfers.\(edits ? " Edited files stay on this Mac, and Hop uploads them the next time it opens." : "")") {
             Button("Cancel") { answer(false) }.buttonStyle(.bordered).keyboardShortcut(.cancelAction)
             Button("Quit") { answer(true) }.buttonStyle(.borderedProminent).keyboardShortcut(.defaultAction)
         }
@@ -300,7 +302,7 @@ struct AsksToQuit: ViewModifier {
 
     func body(content: Content) -> some View {
         content.sheet(isPresented: Binding(get: { app.prompts.confirmQuit && here }, set: { _ in })) {
-            QuitSheet(count: app.transfers.active.count) { quit in
+            QuitSheet(count: max(app.transfers.active.count, 1), edits: app.opened.isUploading) { quit in
                 app.prompts.confirmQuit = false
                 if quit { AppDelegate.quit(app) } else { NSApp.reply(toApplicationShouldTerminate: false) }
             }
@@ -395,8 +397,9 @@ struct ConflictSheet: View {
     private var targetPlace: String { uploading ? "On \(prompt.host)" : "On your Mac" }
 
     var body: some View {
-        HopAlert(tone: .info, symbol: "doc.on.doc", title: "“\(c.name)” already exists",
-                   message: uploading ? "\(prompt.host) already has a file with this name. Replace it with the one from your Mac?"
+        HopAlert(tone: .info, symbol: "doc.on.doc", title: c.changedSinceOpened ? "“\(c.name)” changed on the server" : "“\(c.name)” already exists",
+                   message: c.changedSinceOpened ? "It isn’t the version you opened: someone changed it, or an upload was cut off. Replace it with your edited copy?"
+                                      : uploading ? "\(prompt.host) already has a file with this name. Replace it with the one from your Mac?"
                                       : "This folder already has a file with this name. Replace it with the one from \(prompt.host)?") {
             VStack(spacing: 0) {
                 row(place: sourcePlace, size: c.sourceSize, date: c.sourceModified, newer: newer(c.sourceModified, than: c.targetModified))
@@ -404,11 +407,13 @@ struct ConflictSheet: View {
                 row(place: targetPlace, size: c.targetSize, date: c.targetModified, newer: newer(c.targetModified, than: c.sourceModified))
             }
             .box()
-            Toggle("Do this for every conflict in this transfer", isOn: $forAll)
-                .toggleStyle(.checkbox).font(.plain)
+            if !c.changedSinceOpened {
+                Toggle("Do this for every conflict in this transfer", isOn: $forAll)
+                    .toggleStyle(.checkbox).font(.plain)
+            }
         } actions: {
-            Button("Skip") { answer(.skip) }.buttonStyle(.bordered).keyboardShortcut(.cancelAction)
-            Button("Keep both") { answer(.keepBoth) }.buttonStyle(.bordered)
+            Button(c.changedSinceOpened ? "Don’t upload" : "Skip") { answer(.skip) }.buttonStyle(.bordered).keyboardShortcut(.cancelAction)
+            if !c.changedSinceOpened { Button("Keep both") { answer(.keepBoth) }.buttonStyle(.bordered) }
             Button("Replace") { answer(.replace) }.buttonStyle(.borderedProminent).keyboardShortcut(.defaultAction)
         }
     }

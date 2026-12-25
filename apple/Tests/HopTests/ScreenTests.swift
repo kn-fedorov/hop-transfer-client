@@ -659,11 +659,14 @@ struct ScreenTests {
         try await Self.draw("toasts", toasts.padding(48), t)
         try await Self.draw("folder-access", FolderAccessSheet { _, _ in }, t)
         try await Self.draw("quit", QuitSheet(count: 2) { _ in }, t)
+        try await Self.draw("quit-edits", QuitSheet(count: 1, edits: true) { _ in }, t)
         try await Self.draw("uninstall", UninstallSheet(), t)
         try await Self.draw("uninstall-app-left", UninstallSheet(onlyAppLeft: true), t)
         try await Self.draw("permissions", PermissionsSheet(items: items, place: "shop") { _ in }, t)
-        let clash = TransferConflict(transferId: 1, name: "a.jpg", direction: .upload, sourceSize: 1, sourceModified: 1, targetSize: 2, targetModified: nil, count: 1)
+        let clash = TransferConflict(transferId: 1, name: "a.jpg", direction: .upload, sourceSize: 1, sourceModified: 1, targetSize: 2, targetModified: nil, count: 1, changedSinceOpened: false)
         try await Self.draw("conflict", ConflictSheet(prompt: ConflictPrompt(conflict: clash, host: "h") { _ in }), t)
+        let changed = TransferConflict(transferId: 1, name: "index.html", direction: .upload, sourceSize: 8200, sourceModified: 1_700_000_000, targetSize: 8100, targetModified: 1_700_003_600, count: 1, changedSinceOpened: true)
+        try await Self.draw("conflict-edited", ConflictSheet(prompt: ConflictPrompt(conflict: changed, host: "shop.test") { _ in }), t)
         for (i, e) in [HopError.Authentication(message: "no"), .Connection(message: "Timed out"), .HostKeyChanged(host: "h", fingerprint: "SHA256:x", file: "/k", line: 3)].enumerated() {
             try await Self.draw("failure-\(i)", FailureSheet(failure: ConnectFailure(site: server("shop"), error: e, text: describe(e)), retry: {}, edit: {}, askPassword: {}), t)
         }
