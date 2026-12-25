@@ -642,6 +642,7 @@ struct ScreenTests {
         try await Self.draw("rename", NameSheet(title: "Rename “Annual report.pdf”", message: "", symbol: "pencil",
                                                initial: "Annual report.pdf", action: "Rename") { _ in }, t)
         try await Self.draw("delete", DeleteSheet(items: items, place: "shop") {}, t)
+        try await Self.draw("delete-folder", DeleteFolderSheet(name: "Work", servers: 2) {}, t)
         try await Self.draw("host-key", HostKeySheet(prompt: HostKeyPrompt(key: HostKeyInfo(host: "h", port: 22, keyType: "ssh-ed25519", fingerprint: "SHA256:x")) { _ in }), t)
         let failure = ConnectFailure(site: server("shop"), error: .Connection(message: "Timed out"),
                                      text: String(repeating: "Connection timed out while waiting for a response.\n", count: 20))

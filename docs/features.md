@@ -59,9 +59,10 @@
   Save Changes (⌘S) to save without connecting. Untick "Save when connecting"
   to connect without saving.
 - Hover over Servers and use + to create a server or folder. Click the heading
-  to collapse or expand the list. Use the … menu on a folder to rename it
-  or add a server. Each server shows its protocol. Hover over a server
-  to pin or unpin it without changing its folder.
+  to collapse or expand the list. Use the … menu on a folder to rename it,
+  add a server or delete it. Deleting a folder keeps its servers in the list.
+  Each server shows its protocol. Hover over a server to pin or unpin it
+  without changing its folder.
 - Drag rows in either sidebar to reorder servers or entire folders. A line
   shows the insertion point. Drop a server on the middle of a folder to put
   it inside. Drag it to the edge of a folder heading to move it back out.
