@@ -12,7 +12,7 @@ use tokio::sync::watch;
 use super::job::{Job, JobState};
 use super::limiter::Limiter;
 use crate::domain::error::Result;
-use crate::domain::file::{FileEntry, FileSystem, FileVersion, Meter, Resume};
+use crate::domain::file::{FileEntry, FileSystem, FileVersion, Meter, Resume, Stored};
 use crate::domain::local_disk::LocalDisk;
 use crate::domain::naming::keep_both_name;
 use crate::domain::transfer::{
@@ -385,6 +385,37 @@ impl Tracker {
     pub fn leave_out(&self, size: u64) {
         self.bytes_total.fetch_sub(size, Ordering::Relaxed);
         self.files_done.fetch_add(1, Ordering::Relaxed);
+    }
+
+    // Copies made on the server.
+
+    /// Notes that whatever is at this path from now on was put there by this transfer.
+    pub fn claim(&self, path: &str) {
+        self.state.lock().unwrap().claimed.insert(path.to_string());
+    }
+
+    pub fn is_claimed(&self, path: &str) -> bool {
+        self.state.lock().unwrap().claimed.contains(path)
+    }
+
+    pub fn copied(&self, path: &str, original: &Stored) {
+        self.state.lock().unwrap().copied.insert(path.to_string(), original.clone());
+        if !original.is_folder() {
+            self.files_done.fetch_add(1, Ordering::Relaxed);
+        }
+    }
+
+    /// True when `path` was copied from exactly this version of the original.
+    pub fn has_copy(&self, path: &str, original: &Stored) -> bool {
+        self.state.lock().unwrap().copied.get(path) == Some(original)
+    }
+
+    pub fn has_copies(&self) -> bool {
+        !self.state.lock().unwrap().copied.is_empty()
+    }
+
+    pub async fn copy(self: &Arc<Self>, fs: &dyn FileSystem, item: &Stored, to: &str) -> Result<()> {
+        fs.copy_stored(item, to, &mut self.begin(to, item.size).resume, self.as_ref()).await
     }
 
     /// Takes up where an earlier try at this file was cut off, if it was.

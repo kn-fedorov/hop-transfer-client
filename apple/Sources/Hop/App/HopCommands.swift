@@ -73,6 +73,8 @@ struct HopCommands: Commands {
                 .disabled(window == nil)
             Button("Rename…") { pane?.renameRequest += 1 }
                 .disabled(pane?.selection.isEmpty ?? true)
+            Button("Move to…") { pane?.moveRequest += 1 }
+                .disabled(pane.map { $0.isLocal || $0.selection.isEmpty } ?? true)
             Button(pane?.isLocal ?? true ? "Move to Trash" : "Delete…") { pane?.deleteRequest += 1 }
                 .keyboardShortcut(.delete)
                 .disabled(pane?.selection.isEmpty ?? true)

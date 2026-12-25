@@ -46,6 +46,87 @@ struct NameSheet: View {
     }
 }
 
+/// Chooses the folder on the server that items move to.
+struct MoveSheet: View {
+    @Environment(\.dismiss) private var dismiss
+    let pane: PaneModel
+    let items: [FileEntry]
+    @State var folder: String
+    let commit: (String) -> Void
+    @State private var folders: [FileEntry] = []
+    @State private var loading = true
+    @State private var problem: String?
+
+    private var reason: String? { pane.whyNotMove(items, into: folder) }
+
+    var body: some View {
+        HopAlert(tone: .info, symbol: "folder", title: items.count == 1 ? "Move “\(items[0].name)”" : "Move \(items.count) items",
+                 message: "Open the folder on \(pane.site.displayName) that \(items.count == 1 ? "it" : "they") should go to.") {
+            VStack(alignment: .leading, spacing: 8) {
+                HStack(spacing: 4) {
+                    Button { folder = FilePath.parent(of: folder) } label: { Icon("arrow.up") }
+                        .buttonStyle(IconButtonStyle(small: true)).disabled(folder == "/")
+                        .help("Enclosing folder").accessibilityLabel("Enclosing folder")
+                    Text(folder).font(.code).foregroundStyle(DS.text).lineLimit(1).truncationMode(.head).help(folder)
+                    Spacer(minLength: 0)
+                    if loading { ProgressView().controlSize(.small) }
+                }
+                ScrollView {
+                    LazyVStack(alignment: .leading, spacing: 0) {
+                        ForEach(folders) { row($0) }
+                    }
+                    .padding(4)
+                }
+                .frame(height: 192)
+                .overlay {
+                    if let problem { note(problem) } else if folders.isEmpty && !loading { note("No folders in here") }
+                }
+                .background(DS.field.opacity(0.45)).box()
+                Text(reason ?? " ").font(.detail).foregroundStyle(DS.muted)
+            }
+        } actions: {
+            Button("Cancel") { dismiss() }.buttonStyle(.bordered).keyboardShortcut(.cancelAction)
+            Button("Move here") { commit(folder); dismiss() }.buttonStyle(.borderedProminent).keyboardShortcut(.defaultAction)
+                .disabled(reason != nil || problem != nil)
+        }
+        .task(id: folder) { await load() }
+    }
+
+    private func load() async {
+        loading = true
+        do {
+            let found = try await pane.folders(in: folder)
+            guard !Task.isCancelled else { return }
+            (folders, problem) = (found, nil)
+        } catch {
+            guard !Task.isCancelled else { return }
+            (folders, problem) = ([], describe(error))
+        }
+        loading = false
+    }
+
+    private func note(_ text: String) -> some View {
+        Text(text).font(.detail).foregroundStyle(DS.muted).multilineTextAlignment(.center).padding(16)
+    }
+
+    private func row(_ entry: FileEntry) -> some View {
+        Button { folder = entry.path } label: {
+            HStack(spacing: 8) {
+                FileGlyph(name: entry.name, isDir: true, size: 16)
+                Text(entry.name).font(.plain).foregroundStyle(DS.text).lineLimit(1).truncationMode(.middle)
+                Spacer(minLength: 4)
+                Icon("chevron.right", size: 12).foregroundStyle(DS.muted)
+            }
+            .padding(.horizontal, 8).frame(height: DS.Height.control)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        // A folder can't go into itself.
+        .disabled(items.contains { $0.path == entry.path })
+        .opacity(items.contains { $0.path == entry.path } ? 0.5 : 1)
+    }
+}
+
 /// "Delete 3 items from Production?"
 struct DeleteSheet: View {
     @Environment(\.dismiss) private var dismiss

@@ -15,6 +15,7 @@ struct PaneView: View {
     @State private var editingPath = false
     @State private var pathText = ""
     @State private var renaming: [FileEntry] = []
+    @State private var moving: [FileEntry] = []
     @State private var newFolder = false
     @State private var confirmDelete: [FileEntry] = []
     @State private var dropTargeted = false
@@ -68,6 +69,13 @@ struct PaneView: View {
         }
         .onChange(of: pane.deleteRequest) { requestDelete(pane.selectedEntries) }
         .onChange(of: pane.renameRequest) { if !pane.selectedEntries.isEmpty { renaming = pane.selectedEntries } }
+        .onChange(of: pane.moveRequest) { if !pane.isLocal { moving = pane.selectedEntries } }
+        .sheet(isPresented: Binding(get: { !moving.isEmpty }, set: { if !$0 { moving = [] } })) {
+            MoveSheet(pane: pane, items: moving, folder: pane.path) { folder in
+                let items = moving
+                Task { await pane.move(items, into: folder) }
+            }
+        }
         .sheet(isPresented: $newFolder) {
             NameSheet(title: "New folder", message: "In “\(pane.leaf)” on \(placeName).", symbol: "folder.badge.plus",
                       initial: "untitled folder", action: "Create") { name in
@@ -312,6 +320,9 @@ struct PaneView: View {
             Divider()
             Button { renaming = items } label: {
                 Label(items.count == 1 ? "Rename" : "Rename \(items.count) Items…", systemImage: "pencil")
+            }
+            if !pane.isLocal {
+                Button { moving = items } label: { Label("Move to…", systemImage: "folder") }
             }
             if items.contains(where: { !$0.isDir }) {
                 Button { Task { await pane.duplicate(items.filter { !$0.isDir }) } } label: {

@@ -11,7 +11,7 @@ use async_trait::async_trait;
 
 use crate::domain::activity::{ActivityLog, LogLevel};
 use crate::domain::error::Result;
-use crate::domain::file::{remove_tree, FileEntry, FileSystem, Meter, Progress, Resume};
+use crate::domain::file::{remove_tree, FileEntry, FileSystem, Meter, Progress, Resume, Stored};
 
 /// A file system that writes each operation and its outcome to the log.
 pub struct LoggedFs {
@@ -133,6 +133,28 @@ impl FileSystem for LoggedFs {
         self.cmd(format!("Rename {from} to {to}"));
         let r = self.inner.rename(from, to).await;
         self.done(r, |_| "Renamed".into())
+    }
+
+    fn moves_slowly(&self, entry: &FileEntry) -> bool {
+        self.inner.moves_slowly(entry)
+    }
+
+    async fn stored(&self, path: &str, folder: bool) -> Result<Vec<Stored>> {
+        self.cmd(format!("List everything {} {path}", if folder { "in" } else { "at" }));
+        let r = self.inner.stored(path, folder).await;
+        self.done(r, |v| format!("{} objects", v.len()))
+    }
+
+    async fn copy_stored(&self, item: &Stored, to: &str, resume: &mut Resume, progress: Progress<'_>) -> Result<()> {
+        self.cmd(format!("Copy {} to {to}{}", item.path, carrying_on(resume)));
+        let r = self.inner.copy_stored(item, to, resume, progress).await;
+        self.done(r, |_| format!("Copied {}", size(item.size)))
+    }
+
+    async fn remove_stored(&self, path: &str) -> Result<()> {
+        self.cmd(format!("Delete {path}"));
+        let r = self.inner.remove_stored(path).await;
+        self.done(r, |_| "Deleted".into())
     }
 
     async fn download(&self, path: &str, dest: &Path, resume: &mut Resume, progress: Progress<'_>) -> Result<()> {

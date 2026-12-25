@@ -139,7 +139,7 @@ struct TransfersWindow: View {
         guard let t = active.first(where: { if case .running = $0.state { true } else { false } }) ?? active.first else {
             return "Idle"
         }
-        return "\(t.direction == .upload ? "Uploading to" : "Downloading from") \(t.host)"
+        return "\(t.direction.verb) \(t.direction == .upload ? "to" : t.direction == .download ? "from" : "on") \(t.host)"
     }
 }
 
@@ -215,7 +215,7 @@ struct TransferTableRow: View {
         switch transfer.state {
         case .queued: "clock"
         case .waiting: "wifi.exclamationmark"
-        case .running: transfer.direction == .upload ? "arrow.up.circle" : "arrow.down.circle"
+        case .running: transfer.direction.symbol
         case .done: "checkmark.circle.fill"
         case .failed: "exclamationmark.circle.fill"
         case .cancelled: "stop.circle"

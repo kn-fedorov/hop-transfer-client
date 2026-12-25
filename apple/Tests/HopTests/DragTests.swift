@@ -81,7 +81,12 @@ struct DragTests {
         }
         #expect(b.effect(of: mine, on: .local, into: "/home/dir2", copying: false) == .move)
         #expect(b.effect(of: theirs, on: .local, into: "/home", copying: false) == .copy)
-        #expect(b.effect(of: theirs, on: .remote, into: "/home", copying: false) == nil)
+        #expect(b.effect(of: theirs, on: .remote, into: "/home", copying: false) == nil, "it is there already")
+        #expect(b.effect(of: theirs, on: .remote, into: "/home/dir", copying: false) == .move)
+        #expect(b.effect(of: theirs, on: .remote, into: "/home/dir", copying: true) == nil, "⌥ asks for a copy, so it doesn't move")
+        #expect(b.effect(of: theirs, on: .remote, into: "/home/x/deeper", copying: false) == nil, "not into itself")
+        let other = await t.browser(on: server("other"))
+        #expect(other.effect(of: theirs, on: .remote, into: "/home", copying: false) == .copy)
         #expect(b.effect(of: .here([], fromHop: false), on: .remote, into: "/", copying: false) == nil)
     }
 

@@ -29,8 +29,12 @@ final class PaneModel {
     var filterFocusRequest = 0
     /// Bumped by Rename; the pane opens the rename sheet for its selection.
     var renameRequest = 0
+    /// Bumped by Move to; the pane asks where its selection should go.
+    var moveRequest = 0
     var deleteRequest = 0
 
+    /// What the server was opened with, for work that goes through the transfer list.
+    @ObservationIgnored var secret: String?
     /// Called when an operation fails because the server went away.
     @ObservationIgnored var onConnectionLost: (() -> Void)?
 
@@ -203,13 +207,71 @@ final class PaneModel {
         pendingChanges += 1
         defer { pendingChanges -= 1 }
         guard name != entry.name, !name.isEmpty else { return }
+        let to = renamed(entry, name)
+        if connection.movesSlowly(entry: entry) {
+            _ = app.transfers.move(entry, to: to, on: site, secret: secret)
+            return
+        }
         do {
             try await connection.rename(entry: entry, newName: name)
+            app.opened.moved(entry.path, to: to, on: site)
             refresh()
         } catch {
             if error.isConnectionLost { onConnectionLost?() }
             self.error = describe(error)
         }
+    }
+
+    private func renamed(_ entry: FileEntry, _ name: String) -> String {
+        FilePath.joined(FilePath.parent(of: entry.path), name)
+    }
+
+    /// Moves items into another folder on the same server, never over something else. What takes
+    /// the server long goes through the transfer list. Stops at the first failure.
+    func move(_ items: [FileEntry], into folder: String) async {
+        // What is inside a folder that moves comes along with it.
+        let items = items.filter { item in !items.contains { $0.isDir && $0.path != item.path && FilePath.contains($0.path, item.path) } }
+        guard !isLocal, !items.isEmpty else { return }
+        if let reason = whyNotMove(items, into: folder) { error = reason; return }
+        pendingChanges += 1
+        defer { pendingChanges -= 1 }
+        var moved = 0, failure: String?
+        for item in items {
+            let to = FilePath.joined(folder, FilePath.leaf(of: item.path))
+            if connection.movesSlowly(entry: item) {
+                _ = app.transfers.move(item, to: to, on: site, secret: secret)
+                continue
+            }
+            do {
+                app.opened.moved(item.path, to: try await connection.moveTo(entry: item, folder: folder), on: site)
+                moved += 1
+            } catch {
+                if error.isConnectionLost { onConnectionLost?() }
+                failure = "Couldn’t move “\(item.name)”: \(describe(error))"
+                break
+            }
+        }
+        if moved > 0 {
+            app.toasts.show(.ok, moved == 1 ? "Moved 1 item" : "Moved \(moved) items", "To \(FilePath.leaf(of: folder)) on \(site.displayName)")
+        }
+        if let failure { error = failure }
+        refresh(keepingError: failure != nil)
+    }
+
+    /// Why these items can't go into `folder`, or nil when nothing here speaks against it.
+    func whyNotMove(_ items: [FileEntry], into folder: String) -> String? {
+        if items.contains(where: { FilePath.contains($0.path, folder) }) { return "A folder can’t be moved into itself." }
+        if !FilePath.canMove(items.map(\.path), into: folder) { return items.count == 1 ? "It is in this folder already." : "Some of them are in this folder already." }
+        var names: Set<String> = []
+        if let twice = items.first(where: { !names.insert($0.name).inserted }) { return "Two of them are called “\(twice.name)”." }
+        return nil
+    }
+
+    /// The folders in a folder, for choosing one.
+    func folders(in folder: String) async throws -> [FileEntry] {
+        try await connection.list(path: folder)
+            .filter { $0.isDir && (showHidden || !$0.name.hasPrefix(".")) }
+            .sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
     }
 
     /// Renames several items; stops at the first failure and reports it.
@@ -218,7 +280,15 @@ final class PaneModel {
         defer { pendingChanges -= 1 }
         for (entry, name) in changes where name != entry.name {
             do {
-                try await connection.rename(entry: entry, newName: name)
+                // One after another, as one may take the name another gives up.
+                if connection.movesSlowly(entry: entry) {
+                    try await app.transfers.finishMove(entry, to: renamed(entry, name), on: site, secret: secret)
+                } else {
+                    try await connection.rename(entry: entry, newName: name)
+                    app.opened.moved(entry.path, to: renamed(entry, name), on: site)
+                }
+            } catch is CancellationError {
+                break
             } catch {
                 if error.isConnectionLost { onConnectionLost?() }
                 self.error = "Couldn’t rename “\(entry.name)”: \(describe(error))"

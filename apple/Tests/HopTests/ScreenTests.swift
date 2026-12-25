@@ -659,6 +659,8 @@ struct ScreenTests {
         try await Self.draw("toasts", toasts.padding(48), t)
         try await Self.draw("folder-access", FolderAccessSheet { _, _ in }, t)
         try await Self.draw("quit", QuitSheet(count: 2) { _ in }, t)
+        let site = server("shop"), pane = PaneModel(app: t.app, connection: FakeConnection(site, ["/www": ["assets", "blog", "old"].map { file("/www/\($0)", dir: true) }]), startPath: "/www")
+        try await Self.draw("move", MoveSheet(pane: pane, items: [file("/www/blog/index.html")], folder: "/www") { _ in }, t)
         try await Self.draw("quit-edits", QuitSheet(count: 1, edits: true) { _ in }, t)
         try await Self.draw("uninstall", UninstallSheet(), t)
         try await Self.draw("uninstall-app-left", UninstallSheet(onlyAppLeft: true), t)

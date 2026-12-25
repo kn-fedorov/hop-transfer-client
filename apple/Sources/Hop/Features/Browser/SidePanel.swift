@@ -84,6 +84,18 @@ struct TransfersPanel: View {
     }
 }
 
+extension TransferDirection {
+    var symbol: String {
+        switch self { case .upload: "arrow.up.circle"; case .download: "arrow.down.circle"; case .move: "arrow.right.circle" }
+    }
+    var verb: String {
+        switch self { case .upload: "Uploading"; case .download: "Downloading"; case .move: "Moving" }
+    }
+    var past: String {
+        switch self { case .upload: "Uploaded"; case .download: "Downloaded"; case .move: "Moved" }
+    }
+}
+
 /// A file or folder icon with a small direction badge.
 struct TransferIcon: View {
     let transfer: TransferUpdate
@@ -95,7 +107,7 @@ struct TransferIcon: View {
             .frame(width: 32, height: size)
             .overlay(alignment: .bottomTrailing) {
                 if badge {
-                    Image(systemName: transfer.direction == .upload ? "arrow.up.circle.fill" : "arrow.down.circle.fill")
+                    Image(systemName: transfer.direction.symbol + ".fill")
                         .font(.system(size: 14))
                         .foregroundStyle(.white, DS.accent)
                         .background(Circle().fill(DS.surface).padding(1))
@@ -136,7 +148,7 @@ struct ActiveTransferRow: View {
 
     /// Why the transfer is held up, if it is.
     private var waiting: String? { if case .waiting(let why) = transfer.state { why } else { nil } }
-    private var verb: String { transfer.direction == .upload ? "Uploading" : "Downloading" }
+    private var verb: String { transfer.direction.verb }
     private var folder: String { (transfer.destination as NSString).lastPathComponent }
 
     private var title: String {
@@ -232,7 +244,7 @@ struct RecentTransferRow: View {
     private var subtitle: String {
         let items = transfer.filesDone == 1 ? "1 item" : "\(transfer.filesDone) items"
         switch transfer.state {
-        case .done: return (transfer.direction == .upload ? "Uploaded " : "Downloaded ") + items
+        case .done: return transfer.direction.past + " " + items
         case .failed(let message): return "Failed: \(message)"
         case .cancelled: return "Stopped"
         default: return ""

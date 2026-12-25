@@ -16,8 +16,17 @@ final class TransferCenter {
     @ObservationIgnored private var edits: [UInt64: String] = [:]
     /// Edited files that reached their server, until the transfer's last update.
     @ObservationIgnored private var savedEdits: [UInt64: FileEntry] = [:]
+    /// Moves on a server: what goes where. Kept after a failure too.
+    @ObservationIgnored private var moves: [UInt64: Move] = [:]
     /// Follows the files that were opened, and their edits.
     @ObservationIgnored weak var opened: OpenedFiles?
+
+    private struct Move {
+        let from: String
+        let to: String
+        let site: Site
+        var isRename: Bool { FilePath.parent(of: from) == FilePath.parent(of: to) }
+    }
 
     private struct Opening {
         let entry: FileEntry
@@ -81,6 +90,18 @@ final class TransferCenter {
         return id
     }
 
+    /// Moves or renames something that the server has to copy for it.
+    func move(_ entry: FileEntry, to path: String, on site: Site, secret: String?) -> UInt64 {
+        let id = queue.moveItem(site: site, secret: secret, entry: entry, to: path)
+        moves[id] = Move(from: entry.path, to: path, site: site)
+        return id
+    }
+
+    /// The same, and returns when it is done.
+    func finishMove(_ entry: FileEntry, to path: String, on site: Site, secret: String?) async throws {
+        try await waitForTransfer(move(entry, to: path, on: site, secret: secret))
+    }
+
     /// Downloads an item into a folder and returns when it is there.
     func fetch(_ entry: FileEntry, to folder: String, from site: Site, secret: String?) async throws {
         let ids = queue.download(site: site, secret: secret, entries: [entry], localDir: folder)
@@ -118,6 +139,7 @@ final class TransferCenter {
     func retry(_ transfer: TransferUpdate) {
         guard let newID = queue.retry(id: transfer.id) else { return }
         if let opening = openWhenDone.removeValue(forKey: transfer.id) { openWhenDone[newID] = opening }
+        if let move = moves.removeValue(forKey: transfer.id) { moves[newID] = move }
         if let copy = edits.removeValue(forKey: transfer.id) {
             edits[newID] = copy
             opened?.began(copy, id: newID)
@@ -136,6 +158,7 @@ final class TransferCenter {
         guard !transfer.state.isActive else { return }
         openWhenDone[transfer.id] = nil
         edits[transfer.id] = nil
+        moves[transfer.id] = nil
         finishedFiles[transfer.id] = nil
         queue.forget(id: transfer.id)
         all.removeAll { $0.id == transfer.id }
@@ -149,7 +172,7 @@ final class TransferCenter {
             if t.state.isActive { removed.insert(t.id) } else { queue.forget(id: t.id) }
         }
         openWhenDone = [:]
-        (edits, savedEdits) = ([:], [:])
+        (edits, savedEdits, moves) = ([:], [:], [:])
         opened?.transfersRemoved()
         waitingToOpen = []
         waiting.values.forEach { $0.resume(throwing: CancellationError()) }
@@ -168,6 +191,7 @@ final class TransferCenter {
         for t in finished {
             openWhenDone[t.id] = nil
             edits[t.id] = nil
+            moves[t.id] = nil
             finishedFiles[t.id] = nil
             queue.forget(id: t.id)
         }
@@ -228,6 +252,7 @@ final class TransferCenter {
             opened?.ended(copy, t, saved: savedEdits.removeValue(forKey: t.id))
             return
         }
+        if let move = moves[t.id], movedOrStopped(t, move) { return }
         let folder = (t.destination as NSString).lastPathComponent
         let files = t.filesTotal == 1 ? "1 file" : "\(t.filesDone) files"
         switch t.state {
@@ -248,6 +273,26 @@ final class TransferCenter {
         default:
             break
         }
+    }
+
+    /// Tells how a move on a server ended. Failures are told like those of any transfer.
+    private func movedOrStopped(_ t: TransferUpdate, _ move: Move) -> Bool {
+        switch t.state {
+        case .done:
+            moves[t.id] = nil
+            opened?.moved(move.from, to: move.to, on: move.site)
+            let title = move.isRename ? "Rename complete" : "Move complete"
+            let detail = move.isRename ? "“\(t.name)” is now “\(FilePath.leaf(of: move.to))”"
+                : "“\(t.name)” to \(FilePath.leaf(of: t.destination)) on \(move.site.displayName)"
+            toasts.show(.ok, title, detail)
+            notifier.notify(title, isPrivate ? "1 item" : detail)
+        case .cancelled:
+            toasts.show(.info, "Stopped moving “\(t.name)”", "Nothing is lost, but some of it may be in both places now.",
+                        action: Toast.Action(title: "Finish") { [weak self] in self?.retry(t) })
+        default:
+            return false
+        }
+        return true
     }
 
     private func openWaiting() {

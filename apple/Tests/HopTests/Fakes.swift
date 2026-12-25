@@ -76,6 +76,13 @@ final class FakeConnection: ConnectionProtocol, @unchecked Sendable {
         return SyncPlan(localRoot: localRoot, remoteRoot: remoteRoot, items: [], unchanged: 3)
     }
     func rename(entry: FileEntry, newName: String) async throws { try note("rename \(entry.name) \(newName)") }
+    /// Paths that this server can only move by copying.
+    @Locked var slow: Set<String> = []
+    func movesSlowly(entry: FileEntry) -> Bool { slow.contains(entry.path) }
+    func moveTo(entry: FileEntry, folder: String) async throws -> String {
+        try note("move \(entry.path) to \(folder)")
+        return FilePath.joined(folder, entry.name)
+    }
     @Locked var chmodDelay: Duration = .zero
     @Locked var chmodError: HopError? = nil
     @Locked private var chmods = 0
@@ -144,6 +151,10 @@ final class FakeQueue: TransferQueueProtocol, @unchecked Sendable {
     func setOptions(options: TransferOptions) { self.options[""] = options }
     func setSiteOptions(siteId: String, options: TransferOptions) { self.options[siteId] = options }
     func sync(site: Site, secret: String?, plan: SyncPlan, name: String) -> UInt64 { calls.append(name); return id() }
+    func moveItem(site: Site, secret: String?, entry: FileEntry, to: String) -> UInt64 {
+        calls.append("move \(entry.path) to \(to) \(secret ?? "-")")
+        return id()
+    }
     func uploadEdited(site: Site, secret: String?, localPath: String, opened: FileEntry) -> UInt64 {
         calls.append("edited \(localPath) to \(opened.path) \(opened.size) \(secret ?? "-")")
         return id()

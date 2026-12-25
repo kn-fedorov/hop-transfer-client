@@ -453,3 +453,84 @@ fn edited_files_go_back_in_place() {
         });
     }
 }
+
+/// Files and folders move to another folder on every kind of server, and never over anything.
+#[test]
+#[ignore = "needs the test servers: scripts/test.sh servers"]
+fn moves_files_and_folders() {
+    let rt = tokio::runtime::Runtime::new().unwrap();
+    for s in sites() {
+        let (kind, d, dir) = (s.protocol, Hop::new(), tempfile::tempdir().unwrap());
+        let fs = rt.block_on(d.open(&s, PASSWORD)).unwrap();
+        let (src, back) = (dir.path().join("src"), dir.path().join("back"));
+        let root = under(&fs.home(), "moving");
+        let at = |p: &str| under(&root, p);
+        let entry = |p: &str, is_dir| FileEntry { is_dir, ..FileEntry::new(&hop_core::domain::path::parent(&at(p)), &hop_core::domain::path::file_name(p)) };
+        let c = hop_core::application::file_commands::FileCommands { fs: fs.clone(), disk: Arc::new(hop_core::infrastructure::local_disk::Disk) };
+        let w = Watcher::new(ConflictAction::Replace, true);
+        let q = queue(d.connector.clone(), w.clone(), 2);
+        // The way the app does it: by the queue what takes copying, the rest at once.
+        let moved = |what: FileEntry, folder: &str| -> bool {
+            if fs.moves_slowly(&what) {
+                let to = under(folder, &what.name);
+                let end = w.end(q.move_item(s.clone(), Some(PASSWORD.into()), what, to));
+                end.state == hop_core::domain::transfer::TransferState::Done
+            } else {
+                rt.block_on(c.move_to(&what, folder)).is_ok()
+            }
+        };
+        let names = |p: &str| rt.block_on(fs.list(p)).map(sorted).unwrap_or_default().into_iter().map(|e| e.0).collect::<Vec<_>>();
+        rt.block_on(async {
+            for f in ["", "from", "from/sub dir", "from/empty", "to", "to/taken"] {
+                fs.mkdir(at(f).trim_end_matches('/')).await.unwrap();
+            }
+            for (f, data) in [("from/one", "1"), ("from/ünï & côdé+%20.txt", "2"), ("from/sub dir/three", "3"), ("fromage", "4"), ("to/taken/mine", "5"), ("taken", "6")] {
+                put(&*fs, &src, data.as_bytes(), &at(f)).await.unwrap();
+            }
+        });
+        assert!(moved(entry("from/one", false), &at("to")), "{kind:?}: a file");
+        assert!(!moved(entry("taken", false), &at("to")), "{kind:?}: over a folder");
+        rt.block_on(put(&*fs, &src, b"new", &at("one"))).unwrap();
+        assert!(!moved(entry("one", false), &at("to")), "{kind:?}: over a file");
+        assert_eq!(rt.block_on(get(&*fs, &at("to/one"), &back)).unwrap(), b"1", "{kind:?}");
+        assert!(!moved(entry("from", true), &at("from/sub dir")), "{kind:?}: into itself");
+        assert!(moved(entry("from", true), &at("to")), "{kind:?}: a folder");
+        assert_eq!(names(&root), ["fromage", "one", "taken", "to"], "{kind:?}");
+        assert_eq!(names(&at("to")), ["from", "one", "taken"], "{kind:?}");
+        assert_eq!(names(&at("to/from")), ["empty", "sub dir", "ünï & côdé+%20.txt"], "{kind:?}");
+        assert_eq!(names(&at("to/taken")), ["mine"], "{kind:?}");
+        assert_eq!(rt.block_on(get(&*fs, &at("to/from/sub dir/three"), &back)).unwrap(), b"3", "{kind:?}");
+        assert!(w.conflicts.lock().unwrap().is_empty(), "{kind:?}");
+        rt.block_on(async {
+            fs.remove_recursive(&FileEntry { is_dir: true, ..FileEntry::new(&fs.home(), "moving") }).await.unwrap();
+            fs.close().await;
+        });
+    }
+}
+
+/// A copy in parts gets an object's details only if Hop sees to it.
+#[test]
+#[ignore = "needs the test servers: scripts/test.sh servers"]
+fn large_s3_objects_keep_their_details() {
+    let port = servers().port("s3");
+    let python = |script: &str| {
+        let head = format!("import boto3\ns=boto3.client('s3',endpoint_url='http://127.0.0.1:{port}',region_name='eu-west-1',aws_access_key_id='{USER}',aws_secret_access_key='{PASSWORD}')\n");
+        let out = std::process::Command::new(std::env::var("HOP_TEST_PYTHON").unwrap()).args(["-c", &(head + script)]).output().unwrap();
+        assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+        String::from_utf8(out.stdout).unwrap()
+    };
+    python("body=bytes(range(251))*300000\n\
+            for k in ('large/big','large/a//odd','large/small'):\n s.put_object(Bucket='bucket',Key=k,Body=body if k=='large/big' else b'x',ContentType='text/x-hop',CacheControl='max-age=5',Metadata={'who':'me'},Tagging='a=b%2Bc%20%3D&d=e')\n");
+    let (d, w) = (Hop::new(), Watcher::new(ConflictAction::Skip, false));
+    let s = site(TransferProtocol::S3, port, "/bucket");
+    let q = queue(d.connector.clone(), w.clone(), 2);
+    let end = w.done(q.move_item(s, Some(PASSWORD.into()), FileEntry { is_dir: true, ..FileEntry::new("/bucket", "large") }, "/bucket/moved/here".into()));
+    assert_eq!((end.files_done, end.bytes_done), (3, 251 * 300_000 + 2));
+    let said = python("\
+            print([o['Key'] for o in s.list_objects_v2(Bucket='bucket',Prefix='large/').get('Contents',[])])\n\
+            for k in ('big','a//odd','small'):\n o=s.get_object(Bucket='bucket',Key='moved/here/'+k)\n b=o['Body'].read()\n t=s.get_object_tagging(Bucket='bucket',Key='moved/here/'+k)['TagSet']\n print(o['ContentType'],o['CacheControl'],o['Metadata'],sorted((x['Key'],x['Value']) for x in t),b in (b'x',bytes(range(251))*300000),'-' in o['ETag'])\n\
+            print(s.list_multipart_uploads(Bucket='bucket').get('Uploads'))\n\
+            for k in ('big','a//odd','small'): s.delete_object(Bucket='bucket',Key='moved/here/'+k)\n");
+    let details = "text/x-hop max-age=5 {'who': 'me'} [('a', 'b+c ='), ('d', 'e')] True";
+    assert_eq!(said.trim(), format!("[]\n{details} True\n{details} False\n{details} False\nNone"));
+}

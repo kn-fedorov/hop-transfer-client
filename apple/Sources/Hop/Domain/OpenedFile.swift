@@ -17,8 +17,8 @@ struct OpenedFile: Codable, Equatable, Identifiable {
     let serverName: String
 
     // The server's file as it was when it was opened, or last uploaded.
-    let path: String
-    let name: String
+    var path: String
+    var name: String
     var size: UInt64
     var modified: Int64?
     var permissions: UInt32?

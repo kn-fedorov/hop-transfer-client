@@ -9,6 +9,8 @@ use super::naming::skip_matches;
 pub enum TransferDirection {
     Upload,
     Download,
+    /// From one place on the server to another.
+    Move,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, uniffi::Enum)]
@@ -28,7 +30,7 @@ pub enum TransferState {
 pub struct TransferUpdate {
     pub id: u64,
     pub name: String,
-    /// The folder the item is going to: a server folder for uploads, a local one for downloads.
+    /// The folder the item is going to: a local one for downloads, else one on the server.
     pub destination: String,
     /// The server's host name, for display.
     pub host: String,

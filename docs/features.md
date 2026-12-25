@@ -44,6 +44,11 @@
   moved into place when complete
 - Drag files between the two sides, onto a folder in either list, and to and from
   Finder. Within this Mac a drag moves files (hold ⌥ to copy) and never replaces any
+- Move files and folders within a server: drag them onto a folder, or choose Move to… in the
+  right-click or Server menu. Nothing is replaced, and a drag with ⌥ does nothing
+  - S3 can't move folders or rename them, so Hop copies every object, checks the copies and
+    only then deletes the originals. That shows in the transfer list, and can be stopped and
+    tried again. Copies keep their type, metadata and tags, but not their own access list (ACL)
 - Open a server file in any app, and each save goes back to where it came from, with the
   file's permissions kept and a notice when it is done. Works after closing the tab too
   - if the file changed on the server since you opened it, Hop asks before replacing it

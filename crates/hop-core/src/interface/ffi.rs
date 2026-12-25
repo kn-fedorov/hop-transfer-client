@@ -245,6 +245,12 @@ impl Connection {
         on_runtime(async move { q.stat(&path).await }).await
     }
 
+    /// True when moving or renaming this takes copying it on the server, which can take long:
+    /// then use `TransferQueue::move_item`.
+    pub fn moves_slowly(&self, entry: FileEntry) -> bool {
+        self.queries.moves_slowly(&entry)
+    }
+
     /// Compares `local_root` on this Mac with `remote_root` here and lists what a sync would do.
     pub async fn plan_sync(&self, local_root: String, remote_root: String, options: SyncOptions) -> Result<SyncPlan> {
         let q = self.queries.clone();
@@ -264,6 +270,13 @@ impl Connection {
     pub async fn rename(&self, entry: FileEntry, new_name: String) -> Result<()> {
         let c = self.commands.clone();
         on_runtime(async move { c.rename(&entry, &new_name).await }).await
+    }
+
+    /// Moves something into another folder on this server, never over something else.
+    /// Returns its new path.
+    pub async fn move_to(&self, entry: FileEntry, folder: String) -> Result<String> {
+        let c = self.commands.clone();
+        on_runtime(async move { c.move_to(&entry, &folder).await }).await
     }
 
     /// Permanently deletes files and folders (folders with their contents).
@@ -351,6 +364,12 @@ impl TransferQueue {
     /// opened or last uploaded, keeping its permissions. Asks first when it has changed since.
     pub fn upload_edited(&self, site: Site, secret: Option<String>, local_path: String, opened: FileEntry) -> u64 {
         self.service.upload_edited(site, secret, local_path, opened)
+    }
+
+    /// Moves or renames `entry` to the path `to` on its server by copying it there, checking the
+    /// copies and only then deleting the originals. Never replaces anything.
+    pub fn move_item(&self, site: Site, secret: Option<String>, entry: FileEntry, to: String) -> u64 {
+        self.service.move_item(site, secret, entry, to)
     }
 
     /// Runs a sync plan from `Connection::plan_sync` as one transfer. `name` is shown in the list.

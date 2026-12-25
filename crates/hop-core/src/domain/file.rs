@@ -49,6 +49,25 @@ impl From<&FileEntry> for FileVersion {
     }
 }
 
+/// One object as a server without real folders keeps it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Stored {
+    /// Exactly as stored. One that ends in "/" only marks a folder.
+    pub path: String,
+    pub size: u64,
+    /// What the server calls this version of it.
+    pub etag: String,
+    pub modified: String,
+    /// How it is stored, when that isn't the usual way.
+    pub class: Option<String>,
+}
+
+impl Stored {
+    pub fn is_folder(&self) -> bool {
+        self.path.ends_with('/')
+    }
+}
+
 /// Told about bytes as they move.
 #[async_trait]
 pub trait Meter: Send + Sync {
@@ -87,6 +106,15 @@ pub trait FileSystem: Send + Sync {
     async fn remove_dir(&self, path: &str) -> Result<()>;
     async fn rename(&self, from: &str, to: &str) -> Result<()>;
 
+    /// True when `rename` can't do this one, or not soon: S3 has to copy and delete every object.
+    /// Such things are moved by a transfer, with the three commands below.
+    fn moves_slowly(&self, _entry: &FileEntry) -> bool { false }
+    /// All that is stored as this file, or as this folder and everything in it. Empty when there is nothing.
+    async fn stored(&self, _path: &str, _folder: bool) -> Result<Vec<Stored>> { Err(no_copies()) }
+    /// Copies one object to another place on the server, with its details. `resume` as for `download`.
+    async fn copy_stored(&self, _item: &Stored, _to: &str, _resume: &mut Resume, _progress: Progress<'_>) -> Result<()> { Err(no_copies()) }
+    async fn remove_stored(&self, _path: &str) -> Result<()> { Err(no_copies()) }
+
     /// Copies `path` to the local file `dest`, replacing it only once complete.
     /// When the connection drops, `resume` remembers how far it got; passing it
     /// again carries on from there if the source hasn't changed.
@@ -122,6 +150,10 @@ pub trait FileSystem: Send + Sync {
     fn is_closed(&self) -> bool { false }
 
     async fn close(&self) {}
+}
+
+fn no_copies() -> HopError {
+    HopError::remote("This server doesn't copy files itself.")
 }
 
 /// How far an interrupted copy of one file got.
