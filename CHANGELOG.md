@@ -6,6 +6,7 @@ with the same number. New entries go under Unreleased.
 ## Unreleased
 
 - Delete a server folder from its … menu in the sidebar. The servers in it stay in the list
+- Show Connection Log is now ⌥⌘K. It shared ⌥⌘L with Transfers, so only one of them opened
 
 ## 0.1.0
 

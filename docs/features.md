@@ -22,7 +22,7 @@
 - Many small files are fast: one SFTP, WebDAV or S3 connection carries up to 16
   files at once, FTP uses up to four connections, and large S3 uploads send six
   parts at a time. Paused and speed-limited transfers hold no threads
-- A connection log (Server > Show Connection Log) kept in memory only,
+- A connection log (Server > Show Connection Log, ⌥⌘K) kept in memory only,
   never with passwords or file contents
 - Security: there is no "accept any certificate" switch
   - downloads get the macOS quarantine mark, so Gatekeeper checks programs

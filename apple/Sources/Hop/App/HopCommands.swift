@@ -84,7 +84,7 @@ struct HopCommands: Commands {
             Button("Stop All Transfers") { window?.app.transfers.cancelAll() }
                 .disabled(window?.app.transfers.active.isEmpty ?? true)
             Button("Show Connection Log") { openWindow(id: "log") }
-                .keyboardShortcut("l", modifiers: [.command, .option])
+                .keyboardShortcut("k", modifiers: [.command, .option])
                 .disabled(app.lock.isLocked)
         }
         CommandMenu("Go") {
