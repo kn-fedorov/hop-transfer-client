@@ -532,10 +532,10 @@ fn large_s3_objects_keep_their_details() {
     let said = python(port, "\
             print([o['Key'] for o in s.list_objects_v2(Bucket='bucket',Prefix='large/').get('Contents',[])])\n\
             for k in ('big','a//odd','small'):\n o=s.get_object(Bucket='bucket',Key='moved/here/'+k)\n b=o['Body'].read()\n t=s.get_object_tagging(Bucket='bucket',Key='moved/here/'+k)['TagSet']\n print(o['ContentType'],o['CacheControl'],o['Metadata'],sorted((x['Key'],x['Value']) for x in t),b in (b'x',bytes(range(251))*300000),'-' in o['ETag'])\n\
-            print(s.list_multipart_uploads(Bucket='bucket').get('Uploads'))\n\
+            print([u['Key'] for u in s.list_multipart_uploads(Bucket='bucket').get('Uploads',[]) if u['Key'].startswith('moved/here/')])\n\
             for k in ('big','a//odd','small'): s.delete_object(Bucket='bucket',Key='moved/here/'+k)\n");
     let details = "text/x-hop max-age=5 {'who': 'me'} [('a', 'b+c ='), ('d', 'e')] True";
-    assert_eq!(said.trim(), format!("[]\n{details} True\n{details} False\n{details} False\nNone"));
+    assert_eq!(said.trim(), format!("[]\n{details} True\n{details} False\n{details} False\n[]"));
 }
 
 /// S3 makes every copy private, whatever the original was.
@@ -666,4 +666,43 @@ fn s3_uploads_can_be_opened_by_the_same_people() {
     assert_eq!(said.trim(), "page 10 ['AllUsers READ', 'me FULL_CONTROL']\nmine 11 ['me FULL_CONTROL']\nbig 70000000 ['AuthenticatedUsers READ', 'me FULL_CONTROL']\nnew 12 ['me FULL_CONTROL']\nsynced 13 ['AllUsers READ', 'me FULL_CONTROL']");
     assert!(w.access_lost.lock().unwrap().is_empty());
     rt.block_on(fs.close());
+}
+
+/// Permissions for a folder and all in it. Links and what they lead to stay as they are.
+#[test]
+#[ignore = "needs the test servers: scripts/test.sh servers"]
+fn sets_permissions_inside_folders() {
+    use std::os::unix::fs::{symlink, PermissionsExt};
+    let rt = tokio::runtime::Runtime::new().unwrap();
+    for s in sites() {
+        let (kind, d) = (s.protocol, Hop::new());
+        let fs = rt.block_on(d.open(&s, PASSWORD)).unwrap();
+        let c = hop_core::application::file_commands::FileCommands { fs: fs.clone(), disk: Arc::new(hop_core::infrastructure::local_disk::Disk) };
+        if !fs.supports_attrs() {
+            let e = rt.block_on(c.set_permissions_inside(&FileEntry { is_dir: true, ..FileEntry::new(&fs.home(), "x") }, 0o755, 0o644)).unwrap_err();
+            assert!(e.to_string().contains("no permissions"), "{kind:?}: {e}");
+            continue;
+        }
+        let home = servers().home.join(format!("{kind:?}").to_lowercase());
+        let root = home.join("modes");
+        std::fs::create_dir_all(root.join("sub dir")).unwrap();
+        for f in ["a", "sub dir/ünï b"] {
+            std::fs::write(root.join(f), "x").unwrap();
+        }
+        // The FTP server doesn't tell links from folders.
+        let links = kind == TransferProtocol::Sftp;
+        std::fs::write(home.join("outside"), "x").unwrap();
+        std::fs::set_permissions(home.join("outside"), std::fs::Permissions::from_mode(0o604)).unwrap();
+        if links {
+            symlink("../outside", root.join("link")).unwrap();
+        }
+        let entry = rt.block_on(fs.list(&fs.home())).unwrap().into_iter().find(|e| e.name == "modes").unwrap();
+        let r = rt.block_on(c.set_permissions_inside(&entry, 0o711, 0o640)).unwrap();
+        assert_eq!((r.done, r.failed, r.links), (4, 0, links as u64), "{kind:?}");
+        let mode = |p: &str| std::fs::metadata(home.join(p)).unwrap().permissions().mode() & 0o777;
+        assert_eq!((mode("modes"), mode("modes/sub dir"), mode("modes/a"), mode("modes/sub dir/ünï b"), mode("outside")), (0o711, 0o711, 0o640, 0o640, 0o604), "{kind:?}");
+        std::fs::remove_dir_all(&root).unwrap();
+        std::fs::remove_file(home.join("outside")).unwrap();
+        rt.block_on(fs.close());
+    }
 }

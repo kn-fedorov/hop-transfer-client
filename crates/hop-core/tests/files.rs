@@ -7,7 +7,8 @@ use std::sync::Arc;
 use hop_core::application::file_commands::FileCommands;
 use hop_core::application::file_queries::FileQueries;
 use hop_core::domain::error::HopError;
-use hop_core::domain::file::FileSystem;
+use hop_core::application::permissions::PermissionReport;
+use hop_core::domain::file::{FileEntry, FileSystem};
 use hop_core::domain::sync::*;
 use hop_core::infrastructure::local_disk::Disk;
 use support::*;
@@ -92,4 +93,73 @@ async fn a_folder_that_cannot_be_read_is_not_an_empty_one() {
     // Uploading to a folder that isn't there yet is fine: everything is new.
     let plan = q.plan_sync(&here, "/not-there", &options(SyncDirection::Mirror, true)).await.unwrap();
     assert_eq!(plan.items.len(), 1);
+}
+
+#[tokio::test]
+async fn permissions_for_everything_inside() {
+    let server = Server::new();
+    for f in ["/site", "/site/sub", "/site/sub/deep", "/site2"] {
+        server.folder(f);
+    }
+    for f in ["/site/a", "/site/run.sh", "/site/sub/deep/b", "/site2/c"] {
+        server.file(f, "x");
+    }
+    let mode = |p: &str| server.node(p).mode;
+    server.files.lock().unwrap().get_mut("/site/run.sh").unwrap().mode = Some(0o4755);
+    let (c, _) = open(&server);
+    let site = FileEntry { is_dir: true, permissions: Some(0o2755), ..FileEntry::new("/", "site") };
+    let r = c.set_permissions_inside(&site, 0o750, 0o640).await.unwrap();
+    assert_eq!(r, PermissionReport { done: 6, ..Default::default() });
+    assert_eq!((mode("/site"), mode("/site/sub"), mode("/site/sub/deep")), (Some(0o2750), Some(0o750), Some(0o750)));
+    assert_eq!((mode("/site/a"), mode("/site/run.sh"), mode("/site/sub/deep/b")), (Some(0o640), Some(0o4640), Some(0o640)));
+    assert_eq!(mode("/site2/c"), Some(0o644), "a neighbour");
+
+    // What fails is counted, and the rest is still changed.
+    server.attr_errors.lock().unwrap().extend([("/site/a".to_string(), HopError::remote("not yours")), ("/site/sub/deep".into(), HopError::remote("not yours either"))]);
+    let r = c.set_permissions_inside(&site, 0o700, 0o600).await.unwrap();
+    assert_eq!((r.done, r.failed, r.reason.as_deref()), (4, 2, Some("not yours")));
+    assert_eq!((mode("/site/a"), mode("/site/sub/deep/b"), mode("/site")), (Some(0o640), Some(0o600), Some(0o2700)));
+
+    // A lost connection ends it, and says how far it got.
+    server.attr_errors.lock().unwrap().insert("/site/sub".into(), HopError::connection("gone"));
+    let e = c.set_permissions_inside(&site, 0o755, 0o644).await.unwrap_err();
+    assert!(e.is_connection_lost() && e.to_string().contains("Only 4 of 6 items were changed"), "{e}");
+}
+
+/// On a real disk: links stay alone, closed folders open first, and closing them works too.
+#[tokio::test]
+async fn permissions_inside_on_this_computer() {
+    use std::os::unix::fs::{symlink, PermissionsExt};
+    let dir = tempfile::tempdir().unwrap();
+    let (root, outside) = (dir.path().join("root"), dir.path().join("outside"));
+    std::fs::create_dir_all(root.join("sub/closed")).unwrap();
+    std::fs::create_dir(&outside).unwrap();
+    std::fs::write(outside.join("f"), "x").unwrap();
+    std::fs::write(root.join("sub/closed/f"), "x").unwrap();
+    symlink(&outside, root.join("sub/out")).unwrap();
+    symlink(outside.join("f"), root.join("out")).unwrap();
+    symlink("..", root.join("round")).unwrap();
+    let chmod = |p: &std::path::Path, m: u32| std::fs::set_permissions(p, std::fs::Permissions::from_mode(m)).unwrap();
+    let mode = |p: &std::path::Path| std::fs::metadata(p).unwrap().permissions().mode() & 0o777;
+    chmod(&outside.join("f"), 0o604);
+    chmod(&outside, 0o705);
+    chmod(&root.join("sub/closed"), 0);
+
+    let fs: Arc<dyn FileSystem> = Arc::new(hop_core::infrastructure::protocols::local::LocalFs::new(None));
+    let c = FileCommands { fs, disk: Arc::new(Disk) };
+    let folder = FileEntry { is_dir: true, ..FileEntry::new(&text(dir.path()), "root") };
+    let r = c.set_permissions_inside(&folder, 0o755, 0o600).await.unwrap();
+    assert_eq!(r, PermissionReport { done: 4, links: 3, ..Default::default() });
+    assert_eq!((mode(&root.join("sub/closed")), mode(&root.join("sub/closed/f"))), (0o755, 0o600));
+    assert_eq!((mode(&outside), mode(&outside.join("f"))), (0o705, 0o604));
+
+    let r = c.set_permissions_inside(&folder, 0o400, 0o400).await.unwrap();
+    assert_eq!((r.done, r.failed), (4, 0));
+    assert_eq!(mode(&root), 0o400);
+    // Read but not entered: it looks empty, which must not pass for done.
+    let folder = FileEntry { permissions: Some(0o400), ..folder };
+    let r = c.set_permissions_inside(&folder, 0o400, 0o644).await.unwrap();
+    assert_eq!((r.done, r.failed), (0, 1), "{r:?}");
+    let r = c.set_permissions_inside(&folder, 0o755, 0o644).await.unwrap();
+    assert_eq!((r.done, r.failed, mode(&root.join("sub/closed/f"))), (4, 0, 0o644));
 }

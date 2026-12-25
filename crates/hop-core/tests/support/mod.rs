@@ -60,6 +60,8 @@ pub struct Server {
     pub public: Mutex<std::collections::HashSet<String>>,
     /// Access lists can't be read, or can't be set.
     pub hides_access: AtomicBool,
+    /// What changing the permissions or date of a path answers, once.
+    pub attr_errors: Mutex<std::collections::HashMap<String, HopError>>,
     pub fixes_access: AtomicBool,
     /// Refuses to delete this one.
     pub kept: Mutex<Option<String>>,
@@ -318,6 +320,9 @@ impl FileSystem for MemoryFs {
         }
     }
     async fn set_attrs(&self, p: &str, permissions: Option<u32>, modified: Option<i64>) -> Result<()> {
+        if let Some(e) = self.0.attr_errors.lock().unwrap().remove(p) {
+            return Err(e);
+        }
         let mut files = self.0.files.lock().unwrap();
         let n = files.get_mut(p).ok_or_else(|| HopError::remote("no such file"))?;
         n.mode = permissions.or(n.mode);

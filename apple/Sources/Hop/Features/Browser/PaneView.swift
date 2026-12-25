@@ -96,9 +96,9 @@ struct PaneView: View {
             }
         }
         .sheet(isPresented: Binding(get: { !permissions.isEmpty }, set: { if !$0 { permissions = [] } })) {
-            PermissionsSheet(items: permissions, place: placeName) { mode in
+            PermissionsSheet(items: permissions, place: placeName) { mode, files in
                 let items = permissions
-                Task { await pane.setPermissions(items, mode: mode) }
+                Task { await pane.setPermissions(items, mode: mode, filesInside: files) }
             }
         }
         .sheet(isPresented: Binding(get: { !confirmDelete.isEmpty }, set: { if !$0 { confirmDelete = [] } })) {

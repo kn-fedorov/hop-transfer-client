@@ -269,7 +269,7 @@ impl Resume {
 }
 
 /// Deeper than any real folder: a server that goes on for ever is refused.
-const DEEPEST: usize = 200;
+pub(crate) const DEEPEST: usize = 200;
 
 /// A folder found by `walk`.
 #[derive(Debug, Clone)]

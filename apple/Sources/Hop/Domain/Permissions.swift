@@ -3,6 +3,9 @@ enum PermissionNumber {
     /// The bits the digits and checkboxes stand for. Setuid, setgid and sticky lie above them.
     static let bits: UInt32 = 0o777
 
+    /// What files get next to folders with `mode`: the same, but nobody can run them.
+    static func forFiles(_ mode: UInt32) -> UInt32 { mode & bits & ~0o111 }
+
     static func text(_ mode: UInt32) -> String {
         let digits = String(mode & bits, radix: 8)
         return String(repeating: "0", count: 3 - digits.count) + digits

@@ -95,6 +95,12 @@ final class FakeConnection: ConnectionProtocol, @unchecked Sendable {
         try note("chmod \(entry.name) \(String(mode, radix: 8))")
         if let chmodError { throw chmodError }
     }
+    @Locked var inside = PermissionReport(done: 5, failed: 0, links: 0, reason: nil)
+    func setPermissionsInside(folder: FileEntry, folders: UInt32, files: UInt32) async throws -> PermissionReport {
+        try note("chmod inside \(folder.name) \(String(folders, radix: 8)) \(String(files, radix: 8))")
+        if let chmodError { throw chmodError }
+        return inside
+    }
     func site() -> Site { to }
     func stat(path: String) async throws -> FileEntry {
         try note("stat \(path)")

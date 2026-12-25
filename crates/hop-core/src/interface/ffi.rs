@@ -7,6 +7,7 @@
 use std::sync::Arc;
 
 use super::composition::{self, app};
+use crate::application::permissions::PermissionReport;
 use crate::application::file_commands::FileCommands;
 use crate::application::file_queries::FileQueries;
 use crate::application::transfers::TransferService;
@@ -289,6 +290,13 @@ impl Connection {
     pub async fn set_permissions(&self, entry: FileEntry, mode: u32) -> Result<()> {
         let c = self.commands.clone();
         on_runtime(async move { c.set_permissions(&entry, mode).await }).await
+    }
+
+    /// Sets the permission bits (0o777) of a folder and of everything in it, `files` for the files.
+    /// Links are left alone. The report says how many items failed.
+    pub async fn set_permissions_inside(&self, folder: FileEntry, folders: u32, files: u32) -> Result<PermissionReport> {
+        let c = self.commands.clone();
+        on_runtime(async move { c.set_permissions_inside(&folder, folders, files).await }).await
     }
 
     /// Makes a copy next to the original, named like "index 2.html". Returns its path.

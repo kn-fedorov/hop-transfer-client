@@ -565,22 +565,46 @@ struct PermissionsSheet: View {
     @Environment(\.dismiss) private var dismiss
     let items: [FileEntry]
     let place: String
-    let commit: (UInt32) -> Void
+    /// The permissions, and those for files when everything inside gets them too.
+    let commit: (UInt32, UInt32?) -> Void
     @State private var mode: UInt32 = 0o644
+    @State private var files: UInt32 = 0o644
+    @State var everything = false
 
     var body: some View {
         HopAlert(tone: .info, symbol: "lock", title: title, message: "On \(place). Enable Run to allow opening folders.") {
-            PermissionTable(mode: $mode).font(.plain)
-            HStack(spacing: 8) {
-                Text("Number").font(.plain).foregroundStyle(DS.muted)
-                PermissionNumberField(mode: $mode)
-                Text(Format.permissions(mode)).font(.code).foregroundStyle(DS.muted)
+            if hasFolder {
+                Toggle("Apply to everything inside", isOn: $everything).toggleStyle(.checkbox).font(.plain)
+            }
+            if everything { Text("Folders").font(.name) }
+            table($mode)
+            if everything {
+                Text("Files").font(.name)
+                table($files)
+                Text("Links are left alone, with what they lead to.").font(.detail).foregroundStyle(DS.muted)
             }
         } actions: {
             Button("Cancel") { dismiss() }.buttonStyle(.bordered).keyboardShortcut(.cancelAction)
-            Button("Apply") { commit(mode); dismiss() }.buttonStyle(.borderedProminent).keyboardShortcut(.defaultAction)
+            Button("Apply") { commit(mode, everything ? files : nil); dismiss() }.buttonStyle(.borderedProminent).keyboardShortcut(.defaultAction)
         }
-        .onAppear { mode = (items.first?.permissions ?? (items.first?.isDir == true ? 0o755 : 0o644)) & 0o777 }
+        .onAppear {
+            // With both, the table starts out as the one for folders.
+            let first = items.first { $0.isDir } ?? items.first
+            mode = (first?.permissions ?? (first?.isDir == true ? 0o755 : 0o644)) & PermissionNumber.bits
+            files = PermissionNumber.forFiles(mode)
+        }
+    }
+
+    private var hasFolder: Bool { items.contains { $0.isDir && !$0.isSymlink } }
+
+    @ViewBuilder
+    private func table(_ mode: Binding<UInt32>) -> some View {
+        PermissionTable(mode: mode).font(.plain)
+        HStack(spacing: 8) {
+            Text("Number").font(.plain).foregroundStyle(DS.muted)
+            PermissionNumberField(mode: mode)
+            Text(Format.permissions(mode.wrappedValue)).font(.code).foregroundStyle(DS.muted)
+        }
     }
 
     private var title: String {
