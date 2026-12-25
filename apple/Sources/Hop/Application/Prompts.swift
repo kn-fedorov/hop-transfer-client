@@ -24,14 +24,25 @@ struct ConflictPrompt: Identifiable {
     let answer: (ConflictReply) -> Void
 }
 
+/// A move that would lose who may open a file, unless the user stops it.
+struct AccessPrompt: Identifiable {
+    var id = UUID()
+    let transferID: UInt64
+    let file: String
+    let message: String
+    let answer: (Bool) -> Void
+}
+
 /// Questions waiting for the user's answer, shown one at a time in the order they came.
 @MainActor
 @Observable
 final class Prompts {
     private var hostKeys: [HostKeyPrompt] = []
     private var conflicts: [ConflictPrompt] = []
+    private var accesses: [AccessPrompt] = []
     var hostKey: HostKeyPrompt? { hostKeys.first }
     var conflict: ConflictPrompt? { conflicts.first }
+    var access: AccessPrompt? { accesses.first }
     /// Set while the app waits for an answer to "Quit while transfers are running?".
     var confirmQuit = false
 
@@ -57,10 +68,21 @@ final class Prompts {
         })
     }
 
+    /// Asks whether to go on with a move that loses an access list.
+    func ask(aboutAccessTo file: String, message: String, transfer: UInt64, answer: @escaping (Bool) -> Void) {
+        let id = UUID()
+        accesses.append(AccessPrompt(id: id, transferID: transfer, file: file, message: message) { [weak self] goOn in
+            guard let self, accesses.contains(where: { $0.id == id }) else { return }
+            accesses.removeAll { $0.id == id }
+            answer(goOn)
+        })
+    }
+
     /// Answers no to everything.
     func withdrawAll() {
         while let prompt = hostKeys.first { prompt.answer(false) }
         while let prompt = conflicts.first { prompt.answer(ConflictReply(action: .skip, applyToAll: false)) }
+        while let prompt = accesses.first { prompt.answer(false) }
     }
 
     /// Takes back the questions of a transfer that has ended.
@@ -68,5 +90,6 @@ final class Prompts {
         for prompt in conflicts where prompt.conflict.transferId == id {
             prompt.answer(ConflictReply(action: .skip, applyToAll: false))
         }
+        for prompt in accesses where prompt.transferID == id { prompt.answer(false) }
     }
 }

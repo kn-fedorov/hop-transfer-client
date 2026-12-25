@@ -24,7 +24,7 @@ final class WindowModel {
     /// Whether something has, or is waiting for, this window's one sheet.
     var wantsSheet: Bool {
         showConnect || renaming != nil || closing != nil || browser.passwordRequest != nil || browser.failure != nil || (Feature.sync && browser.showSync)
-            || browser.leftServer?.passwordRequest != nil || app.prompts.hostKey != nil || app.prompts.conflict != nil || app.prompts.confirmQuit
+            || browser.leftServer?.passwordRequest != nil || app.prompts.hostKey != nil || app.prompts.conflict != nil || app.prompts.access != nil || app.prompts.confirmQuit
     }
 
     init(app: AppModel, restore: Bool = false) {

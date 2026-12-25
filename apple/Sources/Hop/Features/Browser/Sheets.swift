@@ -467,6 +467,21 @@ private struct SheetWatch: NSViewRepresentable {
     }
 }
 
+/// "Move “logo.png” without its access list?"
+struct AccessSheet: View {
+    let prompt: AccessPrompt
+
+    var body: some View {
+        HopAlert(tone: .info, symbol: "person.2", title: "Go on without the access list of “\(FilePath.leaf(of: prompt.file))”?", message: prompt.message) {
+            Text("If you go on, the same goes for everything else in this move. If you stop, no original is deleted.")
+                .font(.detail).foregroundStyle(DS.muted).fixedSize(horizontal: false, vertical: true)
+        } actions: {
+            Button("Stop moving") { prompt.answer(false) }.buttonStyle(.bordered).keyboardShortcut(.cancelAction)
+            Button("Go on without") { prompt.answer(true) }.buttonStyle(.bordered)
+        }
+    }
+}
+
 /// "“index.html” already exists on Production": compare the two and pick what happens.
 struct ConflictSheet: View {
     let prompt: ConflictPrompt

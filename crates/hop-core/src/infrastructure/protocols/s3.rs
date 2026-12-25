@@ -15,7 +15,7 @@ use percent_encoding::utf8_percent_encode;
 use reqwest::{Method, StatusCode};
 
 use crate::domain::error::{HopError, Result};
-use crate::domain::file::{FileSystem, Multipart, Progress, Resume, Stored};
+use crate::domain::file::{Access, FileSystem, Grantee, Multipart, Progress, Resume, Stored};
 use crate::infrastructure::partial::local_stamp;
 use super::http::{self, Http, SEGMENT};
 use crate::domain::file::FileEntry;
@@ -486,6 +486,30 @@ impl S3Fs {
         Ok(out)
     }
 
+    /// An object's access list, or None when this server or bucket has none.
+    async fn grants(&self, p: &str) -> Result<Option<Access>> {
+        let (bucket, key) = split_exact(p);
+        let ctx = format!("Hop can't tell who may open {p}");
+        let resp = self.send(Method::GET, bucket, key, &[("acl", "")], &[], None).await?;
+        let status = resp.status();
+        if status.is_success() {
+            return match ok_text(resp, &ctx).await {
+                Ok(body) => Ok(read_grants(&body)),
+                // Longer than any list: this server sent the file itself, not knowing the question.
+                Err(HopError::Remote { .. }) => Ok(None),
+                Err(e) => Err(e),
+            };
+        }
+        let body = http::error_text(resp).await;
+        if no_lists(status, &body) {
+            return Ok(None);
+        }
+        Err(match error_of(status, &body, &ctx, false) {
+            HopError::Remote { message } if status != StatusCode::NOT_FOUND => HopError::access(message),
+            e => e,
+        })
+    }
+
     /// One object, or None when there is none by exactly that name.
     async fn object(&self, p: &str) -> Result<Option<Stored>> {
         let (bucket, key) = split_exact(p);
@@ -537,10 +561,73 @@ fn copy_part_size(size: u64) -> u64 {
     COPY_PART.max(size.div_ceil(9_000))
 }
 
+/// Whether a refusal means that there are no access lists here, so there is nothing to lose.
+fn no_lists(status: StatusCode, body: &str) -> bool {
+    matches!(status, StatusCode::NOT_IMPLEMENTED | StatusCode::METHOD_NOT_ALLOWED)
+        || matches!(xml::first(body, "Code").as_deref(), Some("NotImplemented" | "MethodNotAllowed" | "AccessControlListNotSupported"))
+}
+
+/// Reads an access list. None for an answer that isn't one.
+fn read_grants(body: &str) -> Option<Access> {
+    let owner = xml::records(body, "Owner").first().and_then(|o| xml::get(o, "ID")).unwrap_or_default().trim().to_string();
+    let mut grants = std::collections::BTreeSet::new();
+    for g in xml::records(body, "Grant") {
+        let who = match (xml::get(&g, "URI"), xml::get(&g, "ID")) {
+            (Some(uri), _) => Grantee::Group(uri.trim().to_string()),
+            (None, id) => Grantee::Account(id.unwrap_or_default().trim().to_string()),
+        };
+        grants.insert((who, xml::get(&g, "Permission")?.trim().to_string()));
+    }
+    xml::first(body, "AccessControlPolicy").map(|_| Access { owner, grants })
+}
+
+/// The list as headers, one for each thing that people may do. None if it has something unknown.
+fn grant_headers(access: &Access) -> Option<Vec<(&'static str, String)>> {
+    let mut out: Vec<(&'static str, String)> = Vec::new();
+    for (who, may) in &access.grants {
+        let name = match may.as_str() {
+            "READ" => "x-amz-grant-read",
+            "WRITE" => "x-amz-grant-write",
+            "READ_ACP" => "x-amz-grant-read-acp",
+            "WRITE_ACP" => "x-amz-grant-write-acp",
+            "FULL_CONTROL" => "x-amz-grant-full-control",
+            _ => return None,
+        };
+        let (kind, value) = match who {
+            Grantee::Account(id) => ("id", id),
+            Grantee::Group(uri) => ("uri", uri),
+        };
+        if value.is_empty() || value.contains(['"', ',']) || value.chars().any(char::is_control) {
+            return None;
+        }
+        let one = format!("{kind}=\"{value}\"");
+        match out.iter_mut().find(|(n, _)| *n == name) {
+            Some((_, all)) => *all = format!("{all}, {one}"),
+            None => out.push((name, one)),
+        }
+    }
+    Some(out)
+}
+
+/// What a private copy would change for others.
+fn lost_access(access: &Access) -> &'static str {
+    let group = |end: &str| access.grants.iter().any(|(who, _)| matches!(who, Grantee::Group(uri) if uri.ends_with(end)));
+    if group("/AllUsers") {
+        "Anyone can open it now, but only you could open the copy"
+    } else if group("/AuthenticatedUsers") {
+        "Everyone with an AWS account can open it now, but only you could open the copy"
+    } else {
+        "It is shared with other accounts, but the copy wouldn't be"
+    }
+}
+
 async fn error_from(resp: reqwest::Response, ctx: &str, signing_in: bool) -> HopError {
     let status = resp.status();
-    let body = http::error_text(resp).await;
-    let code = xml::first(&body, "Code").unwrap_or_default();
+    error_of(status, &http::error_text(resp).await, ctx, signing_in)
+}
+
+fn error_of(status: StatusCode, body: &str, ctx: &str, signing_in: bool) -> HopError {
+    let code = xml::first(body, "Code").unwrap_or_default();
     let message = xml::first(&body, "Message").unwrap_or_default();
     let reason = match code.as_str() {
         "InvalidAccessKeyId" => return HopError::auth("the access key ID isn't known to this service."),
@@ -671,7 +758,15 @@ impl FileSystem for S3Fs {
         if self.exists(to).await? {
             return Err(HopError::remote(format!("{ctx}: something with that name is already there.")));
         }
+        let access = self.access(from).await?;
         self.copy(&item, to, &mut Resume::default(), &|_: u64| true, &ctx).await?;
+        if let Some(access) = access {
+            if let Err(e) = self.set_access(to, &access).await {
+                // Back to how it was; nothing else was at that place.
+                let _ = self.remove_stored(to).await;
+                return Err(e);
+            }
+        }
         // The original goes only once its copy is certain.
         if self.object(to).await?.map(|copy| copy.size) != Some(item.size) {
             return Err(HopError::remote(format!("{ctx}: the copy isn't complete.")));
@@ -719,6 +814,46 @@ impl FileSystem for S3Fs {
 
     async fn copy_stored(&self, item: &Stored, to: &str, resume: &mut Resume, progress: Progress<'_>) -> Result<()> {
         self.copy(item, to, resume, progress, &format!("Cannot copy {}", item.path)).await
+    }
+
+    async fn access(&self, p: &str) -> Result<Option<Access>> {
+        Ok(self.grants(p).await?.filter(|a| !a.is_private()))
+    }
+
+    async fn set_access(&self, p: &str, access: &Access) -> Result<()> {
+        let lost = |why: &str| HopError::access(format!("{}. {why}", lost_access(access)));
+        let there = match self.grants(p).await {
+            Ok(Some(there)) => there,
+            Ok(None) => return Err(lost("The place it goes to has no access lists.")),
+            Err(HopError::Access { message }) => return Err(lost(&message)),
+            Err(e) => return Err(e),
+        };
+        let mut wanted = access.grants.clone();
+        if there.owner != access.owner {
+            // The copy belongs to whoever made it.
+            wanted.insert((Grantee::Account(there.owner.clone()), "FULL_CONTROL".into()));
+        }
+        // Some services give a copy its list by themselves.
+        if there.grants == wanted {
+            return Ok(());
+        }
+        let Some(headers) = grant_headers(&Access { owner: there.owner, grants: wanted.clone() }) else {
+            return Err(lost("Its access list has something in it that Hop doesn't know."));
+        };
+        let (bucket, key) = split_exact(p);
+        let ctx = format!("Cannot set who may open {p}");
+        let resp = self.send(Method::PUT, bucket, key, &[("acl", "")], &headers, Some(Vec::new())).await?;
+        if !resp.status().is_success() {
+            return Err(match error_from(resp, &ctx, false).await {
+                HopError::Remote { message } => lost(&message),
+                e => e,
+            });
+        }
+        // A service may say yes and ignore it.
+        match self.grants(p).await? {
+            Some(now) if now.grants == wanted => Ok(()),
+            _ => Err(lost("The server didn't keep the access list.")),
+        }
     }
 
     async fn remove_stored(&self, p: &str) -> Result<()> {
@@ -786,6 +921,46 @@ mod tests {
     }
 
     /// S3 takes at most 10,000 parts of at most 5 GB, and objects of at most 5 TB.
+    const EVERYONE: &str = "http://acs.amazonaws.com/groups/global/AllUsers";
+
+    fn list(grants: &str) -> String {
+        format!("<?xml version=\"1.0\"?><AccessControlPolicy xmlns=\"http://s3.amazonaws.com/doc/2006-03-01/\"><Owner><ID>me</ID><DisplayName>x</DisplayName></Owner><AccessControlList>{grants}</AccessControlList></AccessControlPolicy>")
+    }
+
+    fn grant(who: &str, may: &str) -> String {
+        format!("<Grant><Grantee xmlns:xsi=\"http://www.w3.org/2001/XMLSchema-instance\" xsi:type=\"x\">{who}</Grantee><Permission>{may}</Permission></Grant>")
+    }
+
+    #[test]
+    fn reads_and_writes_access_lists() {
+        let mine = grant("<ID>me</ID><DisplayName>x</DisplayName>", "FULL_CONTROL");
+        assert!(read_grants(&list(&mine)).unwrap().is_private());
+        assert!(read_grants(&list("")).unwrap().is_private());
+        // MinIO names nobody.
+        assert!(read_grants("<AccessControlPolicy><Owner><ID></ID></Owner><AccessControlList><Grant><Grantee xsi:type=\"CanonicalUser\"><Type>CanonicalUser</Type></Grantee><Permission>FULL_CONTROL</Permission></Grant></AccessControlList></AccessControlPolicy>").unwrap().is_private());
+        assert_eq!(read_grants("just a file"), None);
+
+        let all = mine + &grant(&format!("<URI>{EVERYONE}</URI>"), "READ") + &grant("<ID>you</ID>", "READ") + &grant("<ID>you</ID>", "READ_ACP");
+        let access = read_grants(&list(&all)).unwrap();
+        assert!(!access.is_private() && lost_access(&access).starts_with("Anyone can open it now"));
+        assert_eq!(grant_headers(&access).unwrap(), [
+            ("x-amz-grant-full-control", "id=\"me\"".to_string()),
+            ("x-amz-grant-read", format!("id=\"you\", uri=\"{EVERYONE}\"")),
+            ("x-amz-grant-read-acp", "id=\"you\"".to_string()),
+        ]);
+        // Nothing gets into a header that could mean something else there.
+        for (who, may) in [("<ID>a\",uri=\"b</ID>", "READ"), ("<ID>a</ID>", "FLY"), ("<EmailAddress>a</EmailAddress>", "READ")] {
+            assert_eq!(grant_headers(&read_grants(&list(&grant(who, may))).unwrap()), None, "{who} {may}");
+        }
+    }
+
+    #[test]
+    fn knows_when_there_are_no_access_lists() {
+        assert!(no_lists(StatusCode::NOT_IMPLEMENTED, ""));
+        assert!(no_lists(StatusCode::BAD_REQUEST, "<Error><Code>AccessControlListNotSupported</Code></Error>"));
+        assert!(!no_lists(StatusCode::FORBIDDEN, "<Error><Code>AccessDenied</Code></Error>"));
+    }
+
     #[test]
     fn copies_the_largest_objects_in_allowed_parts() {
         for size in [COPY_AT_ONCE + 1, 5 << 30, (5 << 30) + 1, 5 << 40] {

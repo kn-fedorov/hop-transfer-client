@@ -65,6 +65,8 @@ pub struct JobState {
     pub claimed: HashSet<String>,
     /// Copies made on the server, by their path, and what each is a copy of.
     pub copied: HashMap<String, Stored>,
+    /// The user agreed to lose access lists.
+    pub without_access: bool,
     /// Files cut off partway.
     pub partial: HashMap<String, Resume>,
 }

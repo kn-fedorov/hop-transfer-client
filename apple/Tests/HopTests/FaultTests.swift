@@ -29,6 +29,18 @@ struct FaultTests {
         #expect(answers.last == "b keepBoth" && p.conflict == nil)
     }
 
+    @Test func accessQuestionsEndWithTheirTransfer() {
+        let p = Prompts()
+        var answers: [String] = []
+        for id in [1, 2, 3] as [UInt64] {
+            p.ask(aboutAccessTo: "/b/f", message: "m", transfer: id) { answers.append("\(id) \($0)") }
+        }
+        p.access?.answer(true)
+        p.withdraw(transfer: 3)
+        p.withdrawAll()
+        #expect(answers == ["1 true", "3 false", "2 false"] && p.access == nil)
+    }
+
     @Test func oneAnswerPerServer() async {
         let p = Prompts()
         let asked = ["x", "y", "x"].map { host in Task { await p.askToTrust(key(host)) } }

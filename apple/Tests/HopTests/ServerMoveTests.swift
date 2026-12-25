@@ -74,6 +74,16 @@ struct ServerMoveTests {
         #expect(t.app.toasts.all.last?.detail == "“dir” is now “folder”")
     }
 
+    /// Only the transfer list can ask whether to go on without an access list.
+    @Test func lostAccessIsAskedAbout() async throws {
+        let (t, _, pane, c) = try await opened()
+        c.error = .Access(message: "Anyone can open it now.")
+        await pane.rename(file("/home/a"), to: "c")
+        #expect(t.queue.calls.last == "move /home/a to /home/c pw")
+        await pane.move([file("/home/b")], into: "/home/dir")
+        #expect(t.queue.calls.last == "move /home/b to /home/dir/b pw" && pane.error == nil)
+    }
+
     /// The second takes the name the first gives up.
     @Test func severalSlowRenamesWaitForEachOther() async throws {
         let (t, _, pane, c) = try await opened()

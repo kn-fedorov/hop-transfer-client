@@ -12,7 +12,7 @@ use async_trait::async_trait;
 use hop_core::application::transfers::TransferService;
 use hop_core::domain::connection::{ConnectionSettings, Connector};
 use hop_core::domain::error::{HopError, Result};
-use hop_core::domain::file::{FileEntry, FileSystem, Multipart, Progress, Resume, Stored};
+use hop_core::domain::file::{FileEntry, FileSystem, Multipart, Progress, Resume, Stored, Access, Grantee};
 use hop_core::domain::host_key::HostKeyVerifier;
 use hop_core::domain::path;
 use hop_core::domain::site::{Site, TransferProtocol};
@@ -56,6 +56,11 @@ pub struct Server {
     pub copies: AtomicBool,
     /// Every object copied or deleted for a move, in order.
     pub moves: Mutex<Vec<String>>,
+    /// Objects that everyone may read.
+    pub public: Mutex<std::collections::HashSet<String>>,
+    /// Access lists can't be read, or can't be set.
+    pub hides_access: AtomicBool,
+    pub fixes_access: AtomicBool,
     /// Refuses to delete this one.
     pub kept: Mutex<Option<String>>,
     /// Runs once, after the first copy.
@@ -221,6 +226,20 @@ impl FileSystem for MemoryFs {
         }
         Ok(())
     }
+    async fn access(&self, p: &str) -> Result<Option<Access>> {
+        if self.0.hides_access.load(SeqCst) {
+            return Err(HopError::access(format!("Can't tell who may open {p}.")));
+        }
+        let everyone = (Grantee::Group("everyone".into()), "READ".to_string());
+        Ok(self.0.public.lock().unwrap().contains(p).then(|| Access { owner: "me".into(), grants: [everyone].into() }))
+    }
+    async fn set_access(&self, p: &str, _: &Access) -> Result<()> {
+        if self.0.fixes_access.load(SeqCst) {
+            return Err(HopError::access("Anyone can open it now."));
+        }
+        self.0.public.lock().unwrap().insert(p.to_string());
+        Ok(())
+    }
     async fn remove_stored(&self, p: &str) -> Result<()> {
         if self.0.kept.lock().unwrap().as_deref() == Some(p) {
             return Err(HopError::remote("permission denied"));
@@ -332,11 +351,14 @@ pub struct Watcher {
     pub conflicts: Mutex<Vec<TransferConflict>>,
     pub saved: Mutex<Vec<(u64, FileEntry)>>,
     pub answer: ConflictReply,
+    /// Files whose access list would get lost, and whether to go on then.
+    pub access_lost: Mutex<Vec<String>>,
+    pub go_on: AtomicBool,
 }
 
 impl Watcher {
     pub fn new(action: ConflictAction, apply_to_all: bool) -> Arc<Self> {
-        Arc::new(Watcher { updates: Mutex::default(), conflicts: Mutex::default(), saved: Mutex::default(), answer: ConflictReply { action, apply_to_all } })
+        Arc::new(Watcher { updates: Mutex::default(), conflicts: Mutex::default(), saved: Mutex::default(), answer: ConflictReply { action, apply_to_all }, access_lost: Mutex::default(), go_on: AtomicBool::default() })
     }
     pub fn wait(&self, what: &str, f: impl Fn(&TransferUpdate) -> bool) -> TransferUpdate {
         let end = Instant::now() + Duration::from_secs(110);
@@ -373,6 +395,10 @@ impl TransferObserver for Watcher {
     fn on_conflict(&self, c: TransferConflict) -> ConflictReply {
         self.conflicts.lock().unwrap().push(c);
         self.answer
+    }
+    fn on_access_lost(&self, _: u64, file: String, _: String) -> bool {
+        self.access_lost.lock().unwrap().push(file);
+        self.go_on.load(SeqCst)
     }
 }
 

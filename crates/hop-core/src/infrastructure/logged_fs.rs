@@ -11,7 +11,7 @@ use async_trait::async_trait;
 
 use crate::domain::activity::{ActivityLog, LogLevel};
 use crate::domain::error::Result;
-use crate::domain::file::{remove_tree, FileEntry, FileSystem, Meter, Progress, Resume, Stored};
+use crate::domain::file::{remove_tree, FileEntry, FileSystem, Meter, Progress, Resume, Stored, Access};
 
 /// A file system that writes each operation and its outcome to the log.
 pub struct LoggedFs {
@@ -149,6 +149,18 @@ impl FileSystem for LoggedFs {
         self.cmd(format!("Copy {} to {to}{}", item.path, carrying_on(resume)));
         let r = self.inner.copy_stored(item, to, resume, progress).await;
         self.done(r, |_| format!("Copied {}", size(item.size)))
+    }
+
+    async fn access(&self, path: &str) -> Result<Option<Access>> {
+        self.cmd(format!("Read the access list of {path}"));
+        let r = self.inner.access(path).await;
+        self.done(r, |a| if a.is_some() { "Shared with others" } else { "Not shared" }.into())
+    }
+
+    async fn set_access(&self, path: &str, access: &Access) -> Result<()> {
+        self.cmd(format!("Set the access list of {path}"));
+        let r = self.inner.set_access(path, access).await;
+        self.done(r, |_| "Done".into())
     }
 
     async fn remove_stored(&self, path: &str) -> Result<()> {

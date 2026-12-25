@@ -166,6 +166,9 @@ pub trait TransferObserver: Send + Sync {
     fn on_saved(&self, transfer_id: u64, file: FileEntry);
     /// Called from a worker thread when `ConflictPolicy::Ask` meets a clash; may block until answered.
     fn on_conflict(&self, conflict: TransferConflict) -> ConflictReply;
+    /// Asks whether to go on with a move although `file`'s access list gets lost, for the reason
+    /// in `message`. The answer holds for the whole transfer. Called and may block as above.
+    fn on_access_lost(&self, transfer_id: u64, file: String, message: String) -> bool;
 }
 
 #[cfg(test)]

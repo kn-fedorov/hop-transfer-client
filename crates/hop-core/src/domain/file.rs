@@ -1,5 +1,6 @@
 //! Files, and the port every kind of server implements.
 
+use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
@@ -68,6 +69,28 @@ impl Stored {
     }
 }
 
+/// Who may open an object, where a server keeps a list of that for each one.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Access {
+    pub owner: String,
+    /// Who, and what they may do.
+    pub grants: BTreeSet<(Grantee, String)>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
+pub enum Grantee {
+    Account(String),
+    /// A group, such as everyone.
+    Group(String),
+}
+
+impl Access {
+    /// Only the owner may do anything, as with every new object.
+    pub fn is_private(&self) -> bool {
+        self.grants.iter().all(|(who, _)| *who == Grantee::Account(self.owner.clone()))
+    }
+}
+
 /// Told about bytes as they move.
 #[async_trait]
 pub trait Meter: Send + Sync {
@@ -113,6 +136,11 @@ pub trait FileSystem: Send + Sync {
     async fn stored(&self, _path: &str, _folder: bool) -> Result<Vec<Stored>> { Err(no_copies()) }
     /// Copies one object to another place on the server, with its details. `resume` as for `download`.
     async fn copy_stored(&self, _item: &Stored, _to: &str, _resume: &mut Resume, _progress: Progress<'_>) -> Result<()> { Err(no_copies()) }
+    /// Who may open this object, or None when only its owner may, or the server keeps no such lists.
+    /// `HopError::Access` when that can't be told.
+    async fn access(&self, _path: &str) -> Result<Option<Access>> { Ok(None) }
+    /// Lets the same people open this object. `HopError::Access` when that isn't possible.
+    async fn set_access(&self, _path: &str, _access: &Access) -> Result<()> { Ok(()) }
     async fn remove_stored(&self, _path: &str) -> Result<()> { Err(no_copies()) }
 
     /// Copies `path` to the local file `dest`, replacing it only once complete.

@@ -24,6 +24,7 @@ extension AppModel {
             if conflict.changedSinceOpened { opened.asked(about: conflict.name) }
             prompts.ask(about: conflict, host: transfers?.host(of: conflict.transferId) ?? "", answer: answer)
         }
+        bridge.askAboutAccess = { prompts.ask(aboutAccessTo: $1, message: $2, transfer: $0, answer: $3) }
         return AppModel(
             servers: servers,
             transfers: transfers,

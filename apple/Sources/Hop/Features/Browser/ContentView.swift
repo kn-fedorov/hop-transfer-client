@@ -148,6 +148,9 @@ struct MainWindow: View {
         .sheet(item: Binding(get: { isFrontWindow ? app.prompts.conflict : nil }, set: { _ in })) { prompt in
             ConflictSheet(prompt: prompt).interactiveDismissDisabled()
         }
+        .sheet(item: Binding(get: { isFrontWindow ? app.prompts.access : nil }, set: { _ in })) { prompt in
+            AccessSheet(prompt: prompt).interactiveDismissDisabled()
+        }
         .sheet(isPresented: Binding(get: { Feature.sync && browser.showSync }, set: { browser.showSync = $0 })) { SyncSheet(browser: browser) }
         .sheet(item: $browser.failure) { failure in
             FailureSheet(failure: failure,

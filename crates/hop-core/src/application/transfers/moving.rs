@@ -1,7 +1,8 @@
 //! Moves or renames something on a server that has no way to do that, such as a folder on S3.
 //!
 //! Everything is copied first, then the copies are checked, and only then are the originals
-//! deleted. So it can stop at any moment and nothing is lost.
+//! deleted. So it can stop at any moment and nothing is lost. Where the server keeps a list of
+//! who may open each object, copies get the same one, or the user is asked.
 
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -43,8 +44,12 @@ pub async fn run(lanes: &Lanes<'_>, entry: &FileEntry, to: &str, t: &Arc<Tracker
                 t.skip_bytes(item.size);
             } else {
                 let _moving = t.moving(i);
+                let access = t.or_without_access(&item.path, fs.access(&item.path).await).await?.flatten();
                 t.claim(&target);
                 t.copy(fs.as_ref(), item, &target).await?;
+                if let Some(access) = access {
+                    t.or_without_access(&item.path, fs.set_access(&target, &access).await).await?;
+                }
             }
             t.copied(&target, item);
             Ok(())

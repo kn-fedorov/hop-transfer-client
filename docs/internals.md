@@ -90,6 +90,9 @@ uses `TransferQueue.moveItem` instead (`application/transfers/moving.rs`):
 1. list every object, by its exact key, so that nothing hidden from the file list stays behind
 2. stop if anything is at the new place that this move didn't put there
 3. copy each object, over 64 MB in parts, as S3 copies at most 5 GB in one request
+   Every copy starts out private, so Hop then gives it the original's access list and reads it back.
+   If the list can't be read or set, `TransferObserver.onAccessLost` asks once for the whole move.
+   Buckets and services without access lists have nothing to lose
 4. list both places again: each original, as it is now, must have a copy of the same version and
    size. If something changed meanwhile, go back to 1
 5. delete the originals
