@@ -52,8 +52,8 @@ VERSION="$(sed -n 's/^version = "\(.*\)"/\1/p' "$ROOT/Cargo.toml" | head -1)"
 /usr/libexec/PlistBuddy -c "Add :HopLicense string ${LICENSE:-UNLICENSED}" "$PLIST"
 [[ -f "$APPLE/Support/AppIcon.icns" ]] && cp "$APPLE/Support/AppIcon.icns" "$APP/Contents/Resources/"
 
-# Xcode 26+ can compile the layered Hop icon, but it doesn't match the flat one yet: the
-# document covers the paw and its fold is missing. Try it with HOP_LAYERED_ICON=1.
+# Xcode 26+ can compile the layered Hop icon. Until it has been compared with the flat one
+# in every appearance, it is only used with HOP_LAYERED_ICON=1.
 if [[ -n "${HOP_LAYERED_ICON:-}" ]] && xcrun --find actool >/dev/null 2>&1 && [[ "$(xcodebuild -version | awk '/^Xcode / {print int($2)}')" -ge 26 ]]; then
     ICON_OUT="$(mktemp -d)"
     if xcrun actool "$APPLE/Support/Hop/AppIcon.icon" --compile "$ICON_OUT" \
@@ -65,11 +65,6 @@ if [[ -n "${HOP_LAYERED_ICON:-}" ]] && xcrun --find actool >/dev/null 2>&1 && [[
     else
         echo "Warning: layered icon unavailable, using static Hop icon." >&2
     fi
-fi
-
-# With no compiled asset catalog, let the running app select its dark Dock icon.
-if [[ ! -f "$APP/Contents/Resources/Assets.car" ]]; then
-    cp "$APPLE/Support/Hop/Dark.icns" "$APP/Contents/Resources/AppIconDark.icns"
 fi
 
 # Ad-hoc signature with the hardened runtime. Use a Developer ID identity
