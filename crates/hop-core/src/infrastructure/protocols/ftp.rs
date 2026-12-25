@@ -296,6 +296,19 @@ impl FileSystem for FtpFs {
             .ok_or_else(|| HopError::remote(format!("{p} does not exist.")))
     }
 
+    /// STOR would empty a file that is there. APPE adds nothing to it, and makes one that isn't.
+    async fn create_file(&self, p: &str) -> Result<()> {
+        path::validate_ftp_path(p)?;
+        let ctx = format!("Cannot create {p}");
+        let mut s = self.session(&ctx).await?;
+        let r = async {
+            let data = answer(&ctx, s.stream.append_with_stream(p)).await?;
+            answer(&ctx, s.stream.finalize_put_stream(data)).await
+        }
+        .await;
+        s.finish(r)
+    }
+
     async fn mkdir(&self, p: &str) -> Result<()> {
         path::validate_ftp_path(p)?;
         let ctx = format!("Cannot create {p}");

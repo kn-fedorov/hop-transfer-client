@@ -300,13 +300,15 @@ struct PaneTests {
         let (p, c) = await pane(["/home": [file("/home/a"), file("/home/b")]])
         await p.createFolder(named: "n")
         #expect(p.selection == ["/home/n"])
+        await p.createFile(named: "f.txt")
+        #expect(p.selection == ["/home/f.txt"])
         await p.rename(p.entries[0], to: "a"); await p.rename(p.entries[0], to: "")
         #expect(!c.calls.contains { $0.hasPrefix("rename") }, "nothing to do")
         await p.renameMany([(file("/home/a"), "x"), (file("/home/b"), "b")])
         await p.setPermissions([file("/home/a")], mode: 0o600)
         await p.duplicate([file("/home/a")])
         await p.delete([file("/home/a")])
-        #expect(c.calls.filter { !$0.hasPrefix("list") } == ["mkdir n", "rename a x", "chmod a 600", "duplicate a", #"delete ["/home/a"]"#])
+        #expect(c.calls.filter { !$0.hasPrefix("list") } == ["mkdir n", "touch f.txt", "rename a x", "chmod a 600", "duplicate a", #"delete ["/home/a"]"#])
         #expect(p.error == nil)
     }
 

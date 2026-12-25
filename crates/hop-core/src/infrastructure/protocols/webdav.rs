@@ -156,6 +156,13 @@ impl FileSystem for WebDavFs {
         self.propfind(p, "0").await?.into_iter().next().ok_or_else(|| HopError::remote(format!("{p}: no such file or folder.")))
     }
 
+    async fn create_file(&self, p: &str) -> Result<()> {
+        let ctx = format!("Cannot create {p}");
+        let resp = self.request(Method::PUT, p).header("If-None-Match", "*").header("Content-Length", "0")
+            .send().await.map_err(|e| http::net_err(&ctx, e))?;
+        check(resp, &ctx).await.map(drop)
+    }
+
     async fn mkdir(&self, p: &str) -> Result<()> {
         self.simple(Method::from_bytes(b"MKCOL").unwrap(), p, format!("Cannot create {p}")).await.map(drop)
     }

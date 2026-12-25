@@ -420,6 +420,12 @@ impl FileSystem for SftpFs {
         Ok(entry_from(&path::parent(p), &path::file_name(p), &st))
     }
 
+    async fn create_file(&self, p: &str) -> Result<()> {
+        let ctx = format!("Cannot create {p}");
+        let h = self.sftp.open(p, flags::WRITE | flags::CREAT | flags::EXCL, None).await.map_err(|e| sftp_err(&ctx, e))?;
+        self.sftp.close(&h).await.map_err(|e| sftp_err(&ctx, e))
+    }
+
     async fn mkdir(&self, p: &str) -> Result<()> {
         self.sftp.mkdir(p).await.map_err(|e| sftp_err(&format!("Cannot create {p}"), e))?;
         Ok(())

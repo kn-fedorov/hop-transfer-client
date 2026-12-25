@@ -268,6 +268,12 @@ impl Connection {
         on_runtime(async move { c.create_folder(&parent, &name).await }).await
     }
 
+    /// Makes an empty file, never in the place of something else. Returns its path.
+    pub async fn create_file(&self, parent: String, name: String) -> Result<String> {
+        let c = self.commands.clone();
+        on_runtime(async move { c.create_file(&parent, &name).await }).await
+    }
+
     pub async fn rename(&self, entry: FileEntry, new_name: String) -> Result<()> {
         let c = self.commands.clone();
         on_runtime(async move { c.rename(&entry, &new_name).await }).await

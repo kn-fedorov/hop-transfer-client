@@ -706,3 +706,35 @@ fn sets_permissions_inside_folders() {
         rt.block_on(fs.close());
     }
 }
+
+/// Also when something took the name after Hop looked, so this asks the servers directly.
+#[test]
+#[ignore = "needs the test servers: scripts/test.sh servers"]
+fn a_new_file_never_replaces_one() {
+    let rt = tokio::runtime::Runtime::new().unwrap();
+    for s in sites() {
+        let (kind, d, dir) = (s.protocol, Hop::new(), tempfile::tempdir().unwrap());
+        rt.block_on(async {
+            let fs = d.open(&s, PASSWORD).await.unwrap();
+            let (new, theirs) = (under(&fs.home(), "ünï & new.txt"), under(&fs.home(), "theirs.txt"));
+            fs.create_file(&new).await.unwrap_or_else(|e| panic!("{kind:?}: {e}"));
+            assert_eq!(get(&*fs, &new, &dir.path().join("back")).await.unwrap(), b"", "{kind:?}");
+            put(&*fs, &dir.path().join("src"), b"theirs", &theirs).await.unwrap();
+            let again = fs.create_file(&theirs).await;
+            assert_eq!(get(&*fs, &theirs, &dir.path().join("back")).await.unwrap(), b"theirs", "{kind:?}");
+            // FTP can't tell, but leaves it alone.
+            assert!(again.is_err() || kind == TransferProtocol::Ftp, "{kind:?}");
+            let c = hop_core::application::file_commands::FileCommands { fs: fs.clone(), disk: Arc::new(hop_core::infrastructure::local_disk::Disk) };
+            assert!(c.create_file(&fs.home(), "theirs.txt").await.is_err(), "{kind:?}");
+            assert!(c.create_file(&under(&fs.home(), "missing"), "x").await.is_err() || kind == TransferProtocol::S3, "{kind:?}");
+            for p in [&new, &theirs] {
+                fs.remove_file(p).await.unwrap();
+            }
+            if kind == TransferProtocol::S3 {
+                assert!(fs.create_file("/x").await.is_err(), "beside buckets");
+                let _ = fs.remove_file(&under(&fs.home(), "missing/x")).await;
+            }
+            fs.close().await;
+        });
+    }
+}

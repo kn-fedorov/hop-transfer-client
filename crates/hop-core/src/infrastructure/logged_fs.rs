@@ -94,6 +94,12 @@ impl FileSystem for LoggedFs {
         self.done(r, |e| if e.is_dir { "Folder".into() } else { size(e.size) })
     }
 
+    async fn create_file(&self, path: &str) -> Result<()> {
+        self.cmd(format!("New file {path}"));
+        let r = self.inner.create_file(path).await;
+        self.done(r, |_| "Created".into())
+    }
+
     async fn mkdir(&self, path: &str) -> Result<()> {
         self.cmd(format!("New folder {path}"));
         let r = self.inner.mkdir(path).await;

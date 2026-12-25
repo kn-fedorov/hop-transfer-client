@@ -48,6 +48,8 @@ struct HopCommands: Commands {
             Button("New Folder") { pane?.newFolderRequest += 1 }
                 .keyboardShortcut("n", modifiers: [.command, .shift])
                 .disabled(pane == nil)
+            Button("New File") { pane?.newFileRequest += 1 }
+                .disabled(pane == nil)
         }
         CommandGroup(after: .textEditing) {
             Button("Filter Folder") { pane?.filterFocusRequest += 1 }

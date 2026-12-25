@@ -735,6 +735,29 @@ impl FileSystem for S3Fs {
         Err(HopError::remote(format!("{p}: no such file or folder.")))
     }
 
+    async fn create_file(&self, p: &str) -> Result<()> {
+        let (bucket, key) = split(p);
+        let ctx = format!("Cannot create {p}");
+        if key.is_empty() {
+            return Err(HopError::remote(format!("{ctx}: open a bucket first; files can't sit beside buckets.")));
+        }
+        let taken = || HopError::remote(format!("{ctx}: it already exists."));
+        if self.exists(p).await? {
+            return Err(taken());
+        }
+        let only_new = [("if-none-match", "*".to_string())];
+        let mut resp = self.send(Method::PUT, &bucket, &key, &[], &only_new, Some(Vec::new())).await?;
+        if resp.status() == StatusCode::NOT_IMPLEMENTED {
+            // Not every service knows that condition; the look above has to do.
+            resp = self.send(Method::PUT, &bucket, &key, &[], &[], Some(Vec::new())).await?;
+        }
+        match resp.status() {
+            s if s.is_success() => Ok(()),
+            StatusCode::PRECONDITION_FAILED => Err(taken()),
+            _ => Err(error_from(resp, &ctx, false).await),
+        }
+    }
+
     async fn mkdir(&self, p: &str) -> Result<()> {
         let (bucket, key) = split(p);
         let ctx = format!("Cannot create {p}");

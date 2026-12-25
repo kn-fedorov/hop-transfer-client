@@ -49,6 +49,8 @@ pub mod flags {
     pub const WRITE: u32 = 0x02;
     pub const CREAT: u32 = 0x08;
     pub const TRUNC: u32 = 0x10;
+    /// With CREAT: fail if it is there.
+    pub const EXCL: u32 = 0x20;
 }
 
 pub mod status {
