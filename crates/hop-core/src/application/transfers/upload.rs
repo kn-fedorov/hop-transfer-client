@@ -128,7 +128,11 @@ async fn one(
         return Ok(());
     }
     let _moving = t.moving(index);
-    t.send(fs, key, file, size, &remote).await?;
+    if there.is_some_and(|m| m.contains_key(&path::file_name(&remote))) {
+        t.send_over(fs, key, file, size, &remote).await?;
+    } else {
+        t.send(fs, key, file, size, &remote).await?;
+    }
     let attrs = fs.supports_attrs();
     let mode = t.options.mode_for(&name).filter(|_| attrs);
     let date = if t.options.keep_dates && attrs { version.modified } else { None };

@@ -60,6 +60,8 @@
 - Open a server file in any app, and each save goes back to where it came from, with the
   file's permissions kept and a notice when it is done. Works after closing the tab too
   - if the file changed on the server since you opened it, Hop asks before replacing it
+  - S3 makes every upload private, so Hop gives the new version the access list of the one it
+    replaces, here and in every other upload. If it can't, it asks before uploading
   - if an upload fails, your copy stays on this Mac and the notice offers Try again. Edits
     that didn't make it before Hop quit go up the next time it opens
   - Settings > Transfers > Upload changes when you save turns it off

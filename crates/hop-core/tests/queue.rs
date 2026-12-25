@@ -592,3 +592,66 @@ fn a_file_gone_from_the_server_is_put_back_and_any_doubt_stops_it() {
     let id = q.upload_edited(site(), None, text(&copy), opened);
     assert!(matches!(w.end(id).state, TransferState::Failed { .. }));
 }
+
+/// `edited`, on S3, where anyone can open the file.
+fn edited_public(dir: &Path, w: &Arc<Watcher>) -> (Arc<Server>, hop_core::application::transfers::TransferService, std::path::PathBuf, FileEntry) {
+    let server = Server::new();
+    server.copies.store(true, SeqCst);
+    let (copy, opened) = edited(&server, dir);
+    server.public.lock().unwrap().insert("/www/run.sh".into());
+    let q = queue(Arc::new(Dial(server.clone())), w.clone(), 1);
+    (server, q, copy, opened)
+}
+
+#[test]
+fn a_replaced_file_can_be_opened_by_the_same_people() {
+    let dir = tempfile::tempdir().unwrap();
+    let w = Watcher::new(ConflictAction::Replace, true);
+    let (server, q, copy, opened) = edited_public(dir.path(), &w);
+    let is_public = |p: &str| server.public.lock().unwrap().contains(p);
+    std::fs::write(&copy, noise(9000, 1)).unwrap();
+    server.cuts.lock().unwrap().push(4000);
+    w.done(q.upload_edited(site(), None, text(&copy), opened));
+    assert!(server.read("/www/run.sh").unwrap() == noise(9000, 1) && is_public("/www/run.sh"));
+
+    let new = dir.path().join("new");
+    std::fs::write(&new, "x").unwrap();
+    for id in q.upload(site(), None, vec![text(&copy), text(&new)], "/www".into()) {
+        w.done(id);
+    }
+    assert!(is_public("/www/run.sh") && !is_public("/www/new"));
+    assert!(w.access_lost.lock().unwrap().is_empty());
+}
+
+#[test]
+fn asks_before_an_upload_makes_a_file_private() {
+    for hidden in [true, false] {
+        let dir = tempfile::tempdir().unwrap();
+        let w = Watcher::new(ConflictAction::Replace, true);
+        let (server, q, copy, opened) = edited_public(dir.path(), &w);
+        server.hides_access.store(hidden, SeqCst);
+        server.fixes_access.store(!hidden, SeqCst);
+        let id = q.upload_edited(site(), None, text(&copy), opened);
+        assert_eq!(w.end(id).state, TransferState::Cancelled);
+        assert_eq!(server.read("/www/run.sh").unwrap(), b"old", "asked before anything changed");
+        assert_eq!(*w.access_lost.lock().unwrap(), ["/www/run.sh"]);
+        w.go_on.store(true, SeqCst);
+        w.done(q.retry(id).unwrap());
+        assert_eq!(server.read("/www/run.sh").unwrap(), b"edited");
+        assert_eq!(w.access_lost.lock().unwrap().len(), 2);
+    }
+}
+
+#[test]
+fn says_when_an_access_list_got_lost_after_all() {
+    let dir = tempfile::tempdir().unwrap();
+    let w = Watcher::new(ConflictAction::Replace, true);
+    let (server, q, copy, opened) = edited_public(dir.path(), &w);
+    std::fs::write(&copy, noise(30_000, 1)).unwrap();
+    *server.pace.lock().unwrap() = std::time::Duration::from_millis(10);
+    let id = q.upload_edited(site(), None, text(&copy), opened);
+    w.wait("under way", |u| u.id == id && u.bytes_done > 0);
+    server.fixes_access.store(true, SeqCst);
+    let TransferState::Failed { message } = w.end(id).state else { panic!("should say so") };
+    assert!(message.contains("didn't keep its access list"), "{message}");
+}

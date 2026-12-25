@@ -24,10 +24,17 @@ struct ConflictPrompt: Identifiable {
     let answer: (ConflictReply) -> Void
 }
 
-/// A move that would lose who may open a file, unless the user stops it.
+/// A transfer that would lose who may open a file, unless the user stops it.
 struct AccessPrompt: Identifiable {
+    enum Activity: Equatable {
+        case move, upload
+        /// A file that was opened and saved: the copy on this Mac.
+        case edit(String)
+    }
+
     var id = UUID()
     let transferID: UInt64
+    var activity = Activity.move
     let file: String
     let message: String
     let answer: (Bool) -> Void
@@ -40,6 +47,8 @@ final class Prompts {
     private var hostKeys: [HostKeyPrompt] = []
     private var conflicts: [ConflictPrompt] = []
     private var accesses: [AccessPrompt] = []
+    /// What the user agreed to for edited files, so that not every save asks the same again.
+    @ObservationIgnored private var agreed: Set<[String]> = []
     var hostKey: HostKeyPrompt? { hostKeys.first }
     var conflict: ConflictPrompt? { conflicts.first }
     var access: AccessPrompt? { accesses.first }
@@ -68,14 +77,24 @@ final class Prompts {
         })
     }
 
-    /// Asks whether to go on with a move that loses an access list.
-    func ask(aboutAccessTo file: String, message: String, transfer: UInt64, answer: @escaping (Bool) -> Void) {
+    /// Asks whether to go on with a transfer that loses an access list. False when that is settled.
+    @discardableResult
+    func ask(aboutAccessTo file: String, message: String, transfer: UInt64, during activity: AccessPrompt.Activity = .move,
+             answer: @escaping (Bool) -> Void) -> Bool {
         let id = UUID()
-        accesses.append(AccessPrompt(id: id, transferID: transfer, file: file, message: message) { [weak self] goOn in
+        var question: [String]?
+        if case .edit(let copy) = activity { question = [copy, message] }
+        if let question, agreed.contains(question) {
+            answer(true)
+            return false
+        }
+        accesses.append(AccessPrompt(id: id, transferID: transfer, activity: activity, file: file, message: message) { [weak self] goOn in
             guard let self, accesses.contains(where: { $0.id == id }) else { return }
             accesses.removeAll { $0.id == id }
+            if goOn, let question { agreed.insert(question) }
             answer(goOn)
         })
+        return true
     }
 
     /// Answers no to everything.

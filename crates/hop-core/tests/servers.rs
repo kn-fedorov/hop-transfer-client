@@ -21,6 +21,7 @@ use hop_core::domain::file::{FileEntry, FileSystem, Resume};
 use hop_core::domain::host_key::{HostKeyInfo, HostKeyVerifier};
 use hop_core::domain::site::{AuthMethod, Site, TransferProtocol};
 use hop_core::domain::ssh_key::{KeyKind, SshKeyStore};
+use hop_core::domain::sync::{SyncAction, SyncItem, SyncPlan};
 use hop_core::domain::transfer::{ConflictAction, TransferState};
 use hop_core::infrastructure::activity_log::MemoryLog;
 use hop_core::infrastructure::connector::ProtocolConnector;
@@ -633,4 +634,36 @@ fn duplicates_links_or_says_no() {
         std::fs::remove_dir_all(&root).unwrap();
         rt.block_on(fs.close());
     }
+}
+
+/// S3 makes every new version of a file private too, whoever could open the one before.
+#[test]
+#[ignore = "needs the test servers: scripts/test.sh servers"]
+fn s3_uploads_can_be_opened_by_the_same_people() {
+    let port = servers().port("s3");
+    python(port, "for k,a in (('page','public-read'),('mine','private'),('big','authenticated-read'),('synced','public-read')):\n s.put_object(Bucket='bucket',Key='over/'+k,Body=b'old',ACL=a)\n");
+    let rt = tokio::runtime::Runtime::new().unwrap();
+    let dir = tempfile::tempdir().unwrap();
+    let (d, w) = (Hop::new(), Watcher::new(ConflictAction::Replace, true));
+    let s = site(TransferProtocol::S3, port, "/bucket");
+    let q = queue(d.connector.clone(), w.clone(), 2);
+    let copy = |name: &str, size: usize| {
+        std::fs::write(dir.path().join(name), noise(size, 3)).unwrap();
+        text(&dir.path().join(name))
+    };
+    let fs = rt.block_on(d.open(&s, PASSWORD)).unwrap();
+    // A save in another app, then files dropped on ones that are there, one of them in parts, and a new one.
+    let opened = rt.block_on(fs.stat("/bucket/over/page")).unwrap();
+    w.done(q.upload_edited(s.clone(), Some(PASSWORD.into()), copy("page", 10), opened));
+    for id in q.upload(s.clone(), Some(PASSWORD.into()), vec![copy("mine", 11), copy("big", 70_000_000), copy("new", 12)], "/bucket/over".into()) {
+        w.done(id);
+    }
+    copy("synced", 13);
+    let item = SyncItem { path: "synced".into(), action: SyncAction::Upload, size: 13, reason: "Newer".into() };
+    let plan = SyncPlan { local_root: text(dir.path()), remote_root: "/bucket/over".into(), items: vec![item], unchanged: 0 };
+    w.done(q.sync(s.clone(), Some(PASSWORD.into()), plan, "Sync".into()));
+    let said = python(port, "for k in ('page','mine','big','new','synced'):\n print(k,s.head_object(Bucket='bucket',Key='over/'+k)['ContentLength'],sorted(g['Grantee'].get('URI','me').split('/')[-1]+' '+g['Permission'] for g in s.get_object_acl(Bucket='bucket',Key='over/'+k)['Grants']))\n s.delete_object(Bucket='bucket',Key='over/'+k)\n");
+    assert_eq!(said.trim(), "page 10 ['AllUsers READ', 'me FULL_CONTROL']\nmine 11 ['me FULL_CONTROL']\nbig 70000000 ['AuthenticatedUsers READ', 'me FULL_CONTROL']\nnew 12 ['me FULL_CONTROL']\nsynced 13 ['AllUsers READ', 'me FULL_CONTROL']");
+    assert!(w.access_lost.lock().unwrap().is_empty());
+    rt.block_on(fs.close());
 }

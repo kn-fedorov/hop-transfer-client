@@ -101,6 +101,15 @@ Stopping or losing the connection before step 5 leaves all originals. During ste
 there. Trying again carries on in either case. After quitting Hop halfway, some of it may be in both
 places.
 
+### Uploading over a file on S3
+
+A new version of an object is private, whatever the one before was. So `Tracker.send_over` first calls
+`keepable_access`, which reads the access list and sets it to what it is already: that shows whether these
+keys may do so while nothing has changed. If not, `onAccessLost` asks. The list then goes along with the
+upload as headers, so that there is no moment without it, and is read back at the end. Files that
+weren't in the folder's list are uploaded without a question: with keys that can't list a folder, Hop
+doesn't know that it replaces something.
+
 ### Duplicating a folder
 
 `TransferQueue.duplicate` (`application/transfers/duplicate.rs`) makes "site 2 (unfinished)" and
