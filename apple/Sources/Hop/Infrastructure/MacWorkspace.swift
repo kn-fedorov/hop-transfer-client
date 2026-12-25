@@ -29,9 +29,11 @@ struct MacWorkspace: Workspace {
         NSWorkspace.shared.activateFileViewerSelecting(paths.map { URL(fileURLWithPath: $0) })
     }
 
-    func preview(_ paths: [String]) {
-        QuickLook.show(paths.map { URL(fileURLWithPath: $0) })
+    func preview(_ paths: [String], closed: @escaping @MainActor () -> Void) {
+        QuickLook.show(paths.map { URL(fileURLWithPath: $0) }, closed: closed)
     }
+
+    func closePreview() { QuickLook.hide() }
 
     func trash(_ paths: [String]) throws {
         for p in paths { try FileManager.default.trashItem(at: URL(fileURLWithPath: p), resultingItemURL: nil) }
@@ -111,6 +113,10 @@ struct MacWorkspace: Workspace {
         return dir.path
     }
 
+    func makeReadOnly(_ path: String) {
+        try? FileManager.default.setAttributes([.posixPermissions: 0o400], ofItemAtPath: path)
+    }
+
     func discardCopy(_ path: String) { try? FileManager.default.removeItem(atPath: path) }
 
     nonisolated private static let opened = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0].appendingPathComponent("Hop/Opened")
@@ -149,15 +155,22 @@ struct SystemNotifier: Notifier {
 
 /// Shows files in the system Quick Look panel.
 @MainActor
-final class QuickLook: NSObject, QLPreviewPanelDataSource {
+final class QuickLook: NSObject, QLPreviewPanelDataSource, QLPreviewPanelDelegate {
     static let shared = QuickLook()
     private var urls: [URL] = []
+    private var closed: (@MainActor () -> Void)?
+    /// The window it was opened from. Its list still gets the up and down arrows.
+    private weak var window: NSWindow?
 
-    static func show(_ urls: [URL]) {
-        shared.urls = urls
+    static func show(_ urls: [URL], closed: @escaping @MainActor () -> Void) {
         guard let panel = QLPreviewPanel.shared() else { return }
+        shared.urls = urls
+        shared.closed = closed
         panel.dataSource = shared
+        panel.delegate = shared
         panel.reloadData()
+        guard !panel.isVisible else { return }
+        shared.window = NSApp.keyWindow
         panel.makeKeyAndOrderFront(nil)
     }
 
@@ -166,11 +179,27 @@ final class QuickLook: NSObject, QLPreviewPanelDataSource {
         if QLPreviewPanel.sharedPreviewPanelExists() { QLPreviewPanel.shared()?.orderOut(nil) }
     }
 
+    /// Called however the panel closes: with its button, with Space or by Hop.
+    func windowWillClose(_ notification: Notification) {
+        let closed = closed
+        self.closed = nil
+        closed?()
+    }
+
+    nonisolated func previewPanel(_ panel: QLPreviewPanel!, handle event: NSEvent!) -> Bool {
+        MainActor.assumeIsolated {
+            guard event.type == .keyDown, let key = event.specialKey, key == .upArrow || key == .downArrow,
+                  let list = window?.firstResponder as? NSTableView else { return false }
+            list.keyDown(with: event)
+            return true
+        }
+    }
+
     nonisolated func numberOfPreviewItems(in panel: QLPreviewPanel!) -> Int {
         MainActor.assumeIsolated { urls.count }
     }
 
     nonisolated func previewPanel(_ panel: QLPreviewPanel!, previewItemAt index: Int) -> (any QLPreviewItem)! {
-        MainActor.assumeIsolated { urls[index] as NSURL }
+        MainActor.assumeIsolated { urls.indices.contains(index) ? urls[index] as NSURL : nil }
     }
 }

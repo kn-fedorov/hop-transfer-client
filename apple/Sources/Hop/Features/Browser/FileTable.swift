@@ -15,6 +15,7 @@ struct FileTable: NSViewRepresentable {
     let open: (FileEntry) -> Void
     let rename: ([FileEntry]) -> Void
     let delete: ([FileEntry]) -> Void
+    var preview: () -> Void = {}
     let menu: ([FileEntry]) -> AnyView
 
     func makeCoordinator() -> Coordinator { Coordinator(self) }
@@ -123,6 +124,8 @@ struct FileTable: NSViewRepresentable {
             case .carriageReturn? where plain, .enter? where plain: coordinator?.renameSelection()
             case .leftArrow? where plain, .rightArrow? where plain:
                 if coordinator?.disclose(open: event.specialKey == .rightArrow) != true { super.keyDown(with: event) }
+            case nil where plain && event.charactersIgnoringModifiers == " ":
+                if !event.isARepeat { coordinator?.parent.preview() }
             case .delete? where plain, .deleteForward? where plain: coordinator?.deleteSelection()
             default: super.keyDown(with: event)
             }

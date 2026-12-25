@@ -20,6 +20,8 @@ with the same number. New entries go under Unreleased.
   keep that, it asks first
 - Permissions of a folder can be applied to everything inside, with files set apart from folders
 - New File, next to New Folder, on this Mac and on servers. It never replaces a file
+- Space opens and closes Quick Look, on this Mac and on servers, and it follows the selection. Hop asks
+  before it downloads 20 MB or more for it
 
 ## 0.1.0
 

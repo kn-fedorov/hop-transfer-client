@@ -19,6 +19,7 @@ final class AppModel {
     let connector: Connector
     let lock: AppLock
     let folderAccess: FolderAccess
+    let previews: Previews
     @ObservationIgnored private let savedData: SavedData
     @ObservationIgnored private let installation: Installation
     /// Bumped when Hop was reset, so windows start over.
@@ -46,12 +47,17 @@ final class AppModel {
         self.connector = connector
         self.lock = lock
         folderAccess = FolderAccess(workspace: workspace, preferences: preferences)
+        let previews = Previews(transfers: transfers, workspace: workspace, toasts: toasts)
+        self.previews = previews
         self.savedData = savedData
         self.installation = installation
         transfers.isPrivate = lock.isLocked
         lock.changed = { locked in
             transfers.isPrivate = locked
-            if locked { workspace.closePanels() } else { opened.start() }
+            if locked {
+                previews.closeAndClear()
+                workspace.closePanels()
+            } else { opened.start() }
         }
         applySettings()
         // While Hop is locked, edits from last time wait until it isn't.
@@ -69,6 +75,7 @@ final class AppModel {
     /// The way in for someone who forgot the passcode: removes everything Hop saved and
     /// opens it as new. Throws, and stays locked, when something can't be removed.
     func reset() async throws {
+        previews.closeAndClear()
         transfers.removeAll()
         prompts.withdrawAll()
         let data = savedData

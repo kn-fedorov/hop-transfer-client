@@ -62,6 +62,11 @@
     only then deletes the originals. That shows in the transfer list, and can be stopped and
     tried again. Copies keep their type, metadata, tags and access list (ACL). If Hop can't
     read or set an access list, it asks before going on
+- Space opens and closes Quick Look on both sides, and moving the selection updates it
+  - a server file is downloaded to a private, read-only copy first. It is never uploaded, and is
+    deleted a minute after Quick Look closes, or at once when Hop locks or quits
+  - Hop asks before downloading 20 MB or more, and shows the first 20 of the selected files
+  - folders on a server can't be shown
 - Open a server file in any app, and each save goes back to where it came from, with the
   file's permissions kept and a notice when it is done. Works after closing the tab too
   - if the file changed on the server since you opened it, Hop asks before replacing it

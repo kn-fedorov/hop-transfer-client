@@ -83,6 +83,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         Task {
             app.opened.quit()
             await app.transfers.shutDown()
+            // After the downloads stopped, so none leaves a copy behind.
+            app.previews.closeAndClear()
             NSApp.reply(toApplicationShouldTerminate: true)
         }
     }
