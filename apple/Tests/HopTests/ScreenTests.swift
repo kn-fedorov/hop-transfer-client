@@ -17,10 +17,10 @@ struct ScreenTests {
         }
         for look in ["light", "dark"] {
             if ProcessInfo.processInfo.environment["HOP_SNAPSHOTS"] != nil {
-                // The test executable has no bundle icon. Use the same icons as Hop.app, which has one for each look.
+                // The test executable has no bundle icon, so it borrows Hop.app's.
                 let support = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
                     .deletingLastPathComponent().deletingLastPathComponent().appendingPathComponent("Support")
-                let file = look == "dark" ? "Hop/Dark.icns" : "AppIcon.icns"
+                let file = "AppIcon.icns"
                 application.applicationIconImage = try #require(NSImage(contentsOf: support.appendingPathComponent(file)), "\(file)")
             }
             let host = NSHostingView(rootView: view.environment(t.app).frame(width: width, height: height)

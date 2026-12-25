@@ -7,6 +7,7 @@ with the same number. New entries go under Unreleased.
 
 - Delete a server folder from its … menu in the sidebar. The servers in it stay in the list
 - Show Connection Log is now ⌥⌘K. It shared ⌥⌘L with Transfers, so only one of them opened
+- A new icon, Midnight: a pale kangaroo on dark blue, the same in light and dark
 
 ## 0.1.0
 

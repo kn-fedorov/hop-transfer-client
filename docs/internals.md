@@ -110,9 +110,9 @@ colours and dialog layouts live in `apple/Sources/Hop/DesignSystem/Theme.swift`.
 The Connect window's Test connection button signs in for real, opens the start folder
 and hangs up (`Application/ConnectionTest.swift`). It saves nothing.
 
-The app icon is a leaping kangaroo with an orange eye, carrying an orange document: black
-on a cream tile in light, white on black in dark. While Hop is open, its Dock icon follows the
-app's appearance. It is drawn in code by `scripts/make-icon.swift`; rerun it to regenerate
-`apple/Support/Hop` and `apple/Support/AppIcon.icns`.
+The app icon, Midnight, is a pale leaping kangaroo on a dark blue tile, the same in light and
+dark. Its eye is a hole that shows the tile. `scripts/make-icon.swift` draws it from the
+designed path; rerun it to regenerate `apple/Support/Hop`, `apple/Support/AppIcon.icns` and
+`apple/Support/AppIcon-1024.png`.
 
 Pictures of the main screens are in [`docs/screens`](screens).

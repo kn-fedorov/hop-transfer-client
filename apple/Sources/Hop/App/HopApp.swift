@@ -62,22 +62,6 @@ func applyAppearance(_ value: String) {
 @MainActor
 final class AppDelegate: NSObject, NSApplicationDelegate {
     var app: AppModel?
-    private var iconObservation: NSKeyValueObservation?
-
-    func applicationDidFinishLaunching(_ notification: Notification) {
-        // Icon Composer builds handle appearances natively.
-        guard Bundle.main.url(forResource: "AppIconDark", withExtension: "icns") != nil else { return }
-        iconObservation = NSApp.observe(\.effectiveAppearance, options: [.initial, .new]) { _, _ in
-            Task { @MainActor in
-                let dark = NSApp.effectiveAppearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua
-                let name = dark ? "AppIconDark" : "AppIcon"
-                if let url = Bundle.main.url(forResource: name, withExtension: "icns"),
-                   let icon = NSImage(contentsOf: url) {
-                    NSApp.applicationIconImage = icon
-                }
-            }
-        }
-    }
 
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
         guard let app else { return .terminateNow }

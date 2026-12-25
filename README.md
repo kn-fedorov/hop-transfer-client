@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="apple/Support/Hop/Light.png" width="128" alt="Hop's icon, a leaping kangaroo carrying a document">
+  <img src="apple/Support/AppIcon-1024.png" width="128" alt="Hop's icon, a pale leaping kangaroo on midnight blue">
 </p>
 
 <h1 align="center">Hop</h1>
