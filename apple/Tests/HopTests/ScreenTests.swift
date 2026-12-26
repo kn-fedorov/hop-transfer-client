@@ -663,6 +663,7 @@ struct ScreenTests {
         let site = server("shop"), pane = PaneModel(app: t.app, connection: FakeConnection(site, ["/www": ["assets", "blog", "old"].map { file("/www/\($0)", dir: true) }]), startPath: "/www")
         try await Self.draw("move", MoveSheet(pane: pane, items: [file("/www/blog/index.html")], folder: "/www") { _ in }, t)
         try await Self.draw("quit-edits", QuitSheet(count: 1, edits: true) { _ in }, t)
+        try await Self.draw("preview", PreviewSheet(files: [file("/srv/film.mov")], size: 1_234_000_000) { _ in }, t)
         try await Self.draw("uninstall", UninstallSheet(), t)
         try await Self.draw("uninstall-app-left", UninstallSheet(onlyAppLeft: true), t)
         try await Self.draw("permissions", PermissionsSheet(items: items, place: "shop") { _, _ in }, t)

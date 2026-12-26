@@ -41,6 +41,10 @@ struct PaneView: View {
                     Task { await pane.move(items, into: folder) }
                 }
             }
+            .sheet(item: Binding(get: { app.previews.question.flatMap { $0.pane === pane ? $0 : nil } },
+                                 set: { if $0 == nil { app.previews.answer(false) } })) { question in
+                PreviewSheet(files: question.files, size: question.size) { app.previews.answer($0) }
+            }
             .sheet(isPresented: $newFolder) {
                 NameSheet(title: "New folder", message: "In “\(pane.leaf)” on \(placeName).", symbol: "folder.badge.plus",
                           initial: "untitled folder", action: "Create") { name in
@@ -108,7 +112,10 @@ struct PaneView: View {
         }
         .contentShape(Rectangle())
         .simultaneousGesture(TapGesture().onEnded { browser.activeSide = side })
-        .onChange(of: pane.selection) { _, sel in if !sel.isEmpty { browser.activeSide = side } }
+        .onChange(of: pane.selection) { _, sel in
+            if !sel.isEmpty { browser.activeSide = side }
+            app.previews.selectionChanged(in: pane)
+        }
         .onChange(of: showHidden, initial: true) { if pane.showHidden != showHidden { pane.showHidden = showHidden } }
         .onChange(of: pane.pathEditRequest) { pathText = pane.path; editingPath = true }
         .onChange(of: pane.newFolderRequest) { newFolder = true }
@@ -235,7 +242,8 @@ struct PaneView: View {
             if !own.isEmpty { tags[entry.path] = own }
         }
         return FileTable(pane: pane, browser: browser, side: side, showDate: showDate, tags: tags, dropTargeted: $dropTargeted,
-                         open: open, rename: { renaming = $0 }, delete: requestDelete) { AnyView(menu(for: $0)) }
+                         open: open, rename: { renaming = $0 }, delete: requestDelete,
+                         preview: { app.previews.toggle(in: pane) }) { AnyView(menu(for: $0)) }
     }
 
     @ViewBuilder
@@ -287,8 +295,8 @@ struct PaneView: View {
                 Button { open(items[0]) } label: { Label("Open", systemImage: "arrow.up.forward.square") }
                 if pane.isLocal, !items[0].isDir { openWithMenu(items[0]) }
             }
-            if pane.isLocal {
-                Button { app.workspace.preview(items.map(\.path)) } label: {
+            if pane.isLocal || items.contains(where: { !$0.isDir }) {
+                Button { app.previews.open(items, in: pane) } label: {
                     Label("Quick Look", systemImage: "eye")
                 }
             }

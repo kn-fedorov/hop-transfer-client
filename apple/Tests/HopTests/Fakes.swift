@@ -339,7 +339,21 @@ final class FakeWorkspace: Workspace {
     func open(_ path: String) { calls.append("open \(path)") }
     func open(_ path: String, with app: URL) { calls.append("open \(path) with \(app.path)") }
     func reveal(_ paths: [String]) { calls.append("reveal \(paths)") }
-    func preview(_ paths: [String]) { calls.append("preview \(paths)") }
+    /// What Quick Look shows; nil while it is closed.
+    var previewed: [String]?
+    private var previewClosed: (@MainActor () -> Void)?
+    func preview(_ paths: [String], closed: @escaping @MainActor () -> Void) {
+        calls.append("preview \(paths)")
+        (previewed, previewClosed) = (paths, closed)
+    }
+    func closePreview() {
+        guard previewed != nil else { return }
+        previewed = nil
+        let closed = previewClosed
+        previewClosed = nil
+        MainActor.assumeIsolated { closed?() }
+    }
+    func makeReadOnly(_ path: String) { calls.append("readonly \(path)") }
     func trash(_ paths: [String]) throws { calls.append("trash \(paths)"); if let trashError { throw trashError } }
     func place(_ paths: [String], in folder: String, moving: Bool) async throws {
         calls.append("\(moving ? "move" : "copy") \(paths) to \(folder)")
@@ -357,8 +371,15 @@ final class FakeWorkspace: Workspace {
     func openFolderAccess() { calls.append("folderAccess") }
     func closePanels() { calls.append("closePanels") }
     func copy(_ text: String) { calls.append("copy \(text)") }
-    func makeOpeningFolder() -> String { "/opened" }
-    func discardCopy(_ path: String) {}
+    /// Numbers the folders, for tests that look at what is deleted.
+    var numbersFolders = false
+    private var folders = 0
+    func makeOpeningFolder() -> String {
+        guard numbersFolders else { return "/opened" }
+        folders += 1
+        return "/opened/\(folders)"
+    }
+    func discardCopy(_ path: String) { calls.append("discard \(path)") }
 }
 
 /// Copies as a table: the test "saves" one by giving it another version.

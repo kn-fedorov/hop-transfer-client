@@ -560,6 +560,23 @@ struct ConflictSheet: View {
     }
 }
 
+/// "Download “film.mov” to look at it?"
+struct PreviewSheet: View {
+    let files: [FileEntry]
+    let size: UInt64
+    let answer: (Bool) -> Void
+
+    var body: some View {
+        HopAlert(tone: .info, symbol: "eye", title: "Download \(name) to look at \(files.count == 1 ? "it" : "them")?",
+                 message: "Quick Look needs a copy on this Mac, which takes a download of \(Format.bytes(size)). Hop asks from \(Format.bytes(Previews.large)), and deletes the copy after you close Quick Look.") {
+            Button("Cancel") { answer(false) }.buttonStyle(.bordered).keyboardShortcut(.cancelAction)
+            Button("Download") { answer(true) }.buttonStyle(.borderedProminent).keyboardShortcut(.defaultAction)
+        }
+    }
+
+    private var name: String { files.count == 1 ? "“\(files[0].name)”" : "\(files.count) files" }
+}
+
 /// Read / write / run for owner, group and everyone, with the number beside it.
 struct PermissionsSheet: View {
     @Environment(\.dismiss) private var dismiss

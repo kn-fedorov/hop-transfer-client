@@ -18,6 +18,8 @@ final class TransferCenter {
     @ObservationIgnored private var savedEdits: [UInt64: FileEntry] = [:]
     /// Moves on a server: what goes where. Kept after a failure too.
     @ObservationIgnored private var moves: [UInt64: Move] = [:]
+    /// Files on their way to Quick Look. They leave the list when they end, without a notice.
+    @ObservationIgnored private var previews: Set<UInt64> = []
     /// Follows the files that were opened, and their edits.
     @ObservationIgnored weak var opened: OpenedFiles?
 
@@ -119,6 +121,17 @@ final class TransferCenter {
         try await waitForTransfer(ids.first)
     }
 
+    /// The same for a file that is only looked at. Cancelling the task stops the download.
+    func fetchForPreview(_ entry: FileEntry, to folder: String, from site: Site, secret: String?) async throws {
+        try Task.checkCancellation()
+        guard let id = queue.download(site: site, secret: secret, entries: [entry], localDir: folder).first else {
+            throw HopError.Local(message: "The transfer could not be queued.")
+        }
+        previews.insert(id)
+        let queue = queue
+        try await withTaskCancellationHandler { try await waitForTransfer(id) } onCancel: { queue.cancel(id: id) }
+    }
+
     func uploadStaged(_ path: String, to folder: String, on site: Site, secret: String?) async throws {
         let ids = queue.upload(site: site, secret: secret, localPaths: [path], remoteDir: folder)
         try await waitForTransfer(ids.first)
@@ -183,7 +196,7 @@ final class TransferCenter {
             if t.state.isActive { removed.insert(t.id) } else { queue.forget(id: t.id) }
         }
         openWhenDone = [:]
-        (edits, savedEdits, moves) = ([:], [:], [:])
+        (edits, savedEdits, moves, previews) = ([:], [:], [:], [])
         opened?.transfersRemoved()
         waitingToOpen = []
         waiting.values.forEach { $0.resume(throwing: CancellationError()) }
@@ -235,18 +248,26 @@ final class TransferCenter {
             let wasActive = all[i].state.isActive
             all[i] = update
             if wasActive && !update.state.isActive {
+                if endedPreview(update) { return }
                 completed += 1
                 tellWaiting(update)
                 finished(update)
             }
         } else {
             all.append(update)
-            if !update.state.isActive { tellWaiting(update) }
+            if !update.state.isActive, !endedPreview(update) { tellWaiting(update) }
         }
     }
 
     /// An edited file is on its server, and looks like this there now.
     func saved(_ id: UInt64, as file: FileEntry) { savedEdits[id] = file }
+
+    private func endedPreview(_ t: TransferUpdate) -> Bool {
+        guard previews.remove(t.id) != nil else { return false }
+        remove(t)
+        tellWaiting(t)
+        return true
+    }
 
     private func tellWaiting(_ t: TransferUpdate) {
         guard let continuation = waiting.removeValue(forKey: t.id) else { return }

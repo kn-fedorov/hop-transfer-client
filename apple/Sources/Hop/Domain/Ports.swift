@@ -179,7 +179,9 @@ protocol Workspace {
     func open(_ path: String)
     func open(_ path: String, with app: URL)
     func reveal(_ paths: [String])
-    func preview(_ paths: [String])
+    /// Shows files in Quick Look, also when it is open already. `closed` is called when it closes.
+    func preview(_ paths: [String], closed: @escaping @MainActor () -> Void)
+    func closePreview()
     func trash(_ paths: [String]) throws
     /// Copies or moves files into a folder on this Mac. Never replaces anything.
     func place(_ paths: [String], in folder: String, moving: Bool) async throws
@@ -194,6 +196,8 @@ protocol Workspace {
     func copy(_ text: String)
     /// Makes a private folder for a file on its way to somewhere else, and returns its path.
     func makeOpeningFolder() -> String
+    /// Keeps other apps from saving into a copy that goes nowhere.
+    func makeReadOnly(_ path: String)
     /// Removes a copy Hop made in such a folder, once it is no longer needed.
     func discardCopy(_ path: String)
 }
