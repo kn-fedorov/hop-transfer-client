@@ -781,6 +781,54 @@ fn sets_permissions_inside_folders() {
     }
 }
 
+struct Named(std::sync::Mutex<Vec<String>>);
+impl hop_core::application::search::SearchWatcher for Named {
+    fn matching(&self, names: Vec<String>) -> Vec<u32> {
+        (0..).zip(&names).filter(|(_, n)| n.contains("ünï")).map(|(i, _)| i).collect()
+    }
+    fn found(&self, items: Vec<FileEntry>, _: u64) -> bool {
+        self.0.lock().unwrap().extend(items.into_iter().map(|e| e.path));
+        true
+    }
+}
+
+/// Links are found but not followed, where the server tells what is one.
+#[test]
+#[ignore = "needs the test servers: scripts/test.sh servers"]
+fn searches_subfolders() {
+    let rt = tokio::runtime::Runtime::new().unwrap();
+    for s in sites() {
+        let (kind, d, dir) = (s.protocol, Hop::new(), tempfile::tempdir().unwrap());
+        rt.block_on(async {
+            let fs = d.open(&s, PASSWORD).await.unwrap();
+            let root = under(&fs.home(), "find me");
+            let deep = under(&under(&root, "a & b"), "ünï folder");
+            for folder in [&root, &under(&root, "a & b"), &deep, &under(&root, "c")] {
+                fs.mkdir(folder).await.unwrap_or_else(|e| panic!("{kind:?}: {e}"));
+            }
+            for f in [under(&root, "ünï 1"), under(&deep, "ünï 2"), under(&deep, "else")] {
+                put(&*fs, &dir.path().join("src"), b"x", &f).await.unwrap();
+            }
+            if kind == TransferProtocol::Sftp {
+                std::os::unix::fs::symlink("..", servers().home.join("sftp/find me/c/ünï link")).unwrap();
+            }
+            let q = hop_core::application::file_queries::FileQueries { fs: fs.clone(), disk: Arc::new(hop_core::infrastructure::local_disk::Disk) };
+            let found = Named(Default::default());
+            let r = q.search_inside(&root, false, &found).await.unwrap_or_else(|e| panic!("{kind:?}: {e}"));
+            let mut want = vec![under(&root, "ünï 1"), deep.clone(), under(&deep, "ünï 2")];
+            if kind == TransferProtocol::Sftp {
+                want.push(under(&under(&root, "c"), "ünï link"));
+            }
+            let mut got = found.0.into_inner().unwrap();
+            got.sort();
+            want.sort();
+            assert_eq!((got, r.folders, r.unread, r.end), (want, 4, 0, None), "{kind:?}");
+            fs.remove_recursive(&FileEntry { is_dir: true, ..FileEntry::new(&fs.home(), "find me") }).await.unwrap();
+            fs.close().await;
+        });
+    }
+}
+
 /// Also when something took the name after Hop looked, so this asks the servers directly.
 #[test]
 #[ignore = "needs the test servers: scripts/test.sh servers"]

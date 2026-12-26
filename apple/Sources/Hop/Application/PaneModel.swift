@@ -16,8 +16,26 @@ final class PaneModel {
     var sortOrder: [KeyPathComparator<FileEntry>] = [KeyPathComparator(\.name, comparator: .localizedStandard)] {
         didSet { resort() }
     }
-    var showHidden: Bool { didSet { resort() } }
-    var filter = "" { didSet { resort() } }
+    var showHidden: Bool {
+        didSet {
+            if search != nil, showHidden != oldValue { searchSubfolders() }
+            resort()
+        }
+    }
+    var filter = "" {
+        didSet {
+            // Whoever is still typing shouldn't start a search with every letter.
+            if searchesSubfolders, filter != oldValue { searchSubfolders(after: .milliseconds(600)) }
+            resort()
+        }
+    }
+    /// Whether the filter looks into the folders inside this one too.
+    var searchesSubfolders = false { didSet { if searchesSubfolders != oldValue { searchSubfolders() } } }
+    /// What the filter found in this folder and those inside it. It takes the place of the list.
+    var search: SubfolderSearch?
+    @ObservationIgnored private var searching: Task<Void, Never>?
+    /// An item to scroll to once it is listed.
+    @ObservationIgnored var revealing: String?
     private(set) var loading = false
     private(set) var pendingChanges = 0
     var error: String?
@@ -75,6 +93,7 @@ final class PaneModel {
             expanded = []
             children = [:]
             requests = [:]
+            leaveSearch()
         }
         path = target
         selection.removeAll()
@@ -159,6 +178,65 @@ final class PaneModel {
         }
     }
 
+    // MARK: Searching subfolders
+
+    /// Starts over with what the filter says now. Never two at once: the one before stops first.
+    private func searchSubfolders(after delay: Duration = .zero) {
+        search?.stop()
+        guard searchesSubfolders, !filter.isEmpty else {
+            search = nil
+            resort()
+            return
+        }
+        let next = SubfolderSearch(in: path, for: filter), before = searching, hidden = showHidden
+        search = next
+        selection.removeAll()
+        resort()
+        searching = Task {
+            await before?.value
+            if delay != .zero { try? await Task.sleep(for: delay) }
+            guard search === next else { return }
+            let failure = await next.run(on: connection, hidden: hidden) { [weak self] items in
+                guard let self, search === next else { return }
+                if isLocal { app.tags.loadFinderTags(items) }
+                resort()
+            }
+            if let failure, failure.isConnectionLost, search === next { onConnectionLost?() }
+        }
+    }
+
+    func stopSearch() { search?.stop() }
+
+    /// Back to the plain list of the folder.
+    func leaveSearch() {
+        guard searchesSubfolders else { return }
+        searchesSubfolders = false
+        filter = ""
+    }
+
+    /// Reads the folder again, and searches again if that is what is on screen.
+    func reload() {
+        if search != nil { searchSubfolders() }
+        refresh()
+    }
+
+    /// Goes to the folder that has this item, and selects it there.
+    func reveal(_ entry: FileEntry) {
+        leaveSearch()
+        navigate(to: FilePath.parent(of: entry.path))
+        selection = [entry.path]
+        revealing = entry.path
+    }
+
+    /// Results that were changed from here show what they are now, without another search.
+    private func updateResults(_ items: [FileEntry], now paths: [String]) async {
+        guard let search, !items.isEmpty else { return }
+        var now: [FileEntry] = []
+        for path in paths { if let entry = try? await connection.stat(path: path) { now.append(entry) } }
+        search.replace(items.map(\.path), with: now)
+        resort()
+    }
+
     var leaf: String { FilePath.leaf(of: path) }
 
     // MARK: Sorting
@@ -170,7 +248,7 @@ final class PaneModel {
     var dateWidth: CGFloat = 152
 
     func toggleFolder(_ entry: FileEntry) {
-        guard entry.isDir, !entry.isSymlink else { return }
+        guard entry.isDir, !entry.isSymlink, search == nil else { return }
         if expanded.remove(entry.path) != nil {
             requests[entry.path] = nil
             resort()
@@ -205,12 +283,20 @@ final class PaneModel {
         if !filter.isEmpty {
             visible = visible.filter { $0.name.localizedCaseInsensitiveContains(filter) }
         }
-        visible.sort(using: sortOrder)
+        return sorted(visible)
+    }
+
+    private func sorted(_ list: [FileEntry]) -> [FileEntry] {
+        let visible = list.sorted(using: sortOrder)
         // Folders stay on top, as in Finder's "Keep folders on top".
         return visible.filter(\.isDir) + visible.filter { !$0.isDir }
     }
 
     private func resort() {
+        if let search {
+            entries = sorted(search.results)
+            return
+        }
         var rows: [FileEntry] = []
         var seen = Set<String>()
         func append(_ list: [FileEntry]) {
@@ -290,6 +376,7 @@ final class PaneModel {
             try await connection.rename(entry: entry, newName: name)
             app.opened.moved(entry.path, to: to, on: site)
             refresh()
+            await updateResults([entry], now: [to])
             note("Rename", [await wayBack(from: to, to: entry.path)])
         } catch where error.isAboutAccess {
             history?.clear()
@@ -313,7 +400,7 @@ final class PaneModel {
         if let reason = whyNotMove(items, into: folder) { error = reason; return }
         pendingChanges += 1
         defer { pendingChanges -= 1 }
-        var moved = 0, failure: String?, back: [PutBack?] = []
+        var moved = 0, failure: String?, back: [PutBack?] = [], there: [(from: FileEntry, to: String)] = []
         for item in items {
             let to = FilePath.joined(folder, FilePath.leaf(of: item.path))
             if connection.movesSlowly(entry: item) {
@@ -325,6 +412,7 @@ final class PaneModel {
                 let now = try await connection.moveTo(entry: item, folder: folder)
                 app.opened.moved(item.path, to: now, on: site)
                 moved += 1
+                there.append((item, now))
                 back.append(await wayBack(from: now, to: item.path))
             } catch where error.isAboutAccess {
                 back.append(nil)
@@ -341,6 +429,8 @@ final class PaneModel {
         }
         if let failure { error = failure }
         refresh(keepingError: failure != nil)
+        // One that left the folder that was searched is no result any more.
+        await updateResults(there.map(\.from), now: there.map(\.to).filter { FilePath.contains(path == "/" ? "" : path, $0) })
     }
 
     /// Why these items can't go into `folder`, or nil when nothing here speaks against it.
@@ -363,7 +453,7 @@ final class PaneModel {
     func renameMany(_ changes: [(FileEntry, String)]) async {
         pendingChanges += 1
         defer { pendingChanges -= 1 }
-        var back: [PutBack?] = []
+        var back: [PutBack?] = [], done: [(from: FileEntry, to: String)] = []
         for (entry, name) in changes where name != entry.name {
             do {
                 // One after another, as one may take the name another gives up.
@@ -375,6 +465,7 @@ final class PaneModel {
                         try await connection.rename(entry: entry, newName: name)
                         app.opened.moved(entry.path, to: renamed(entry, name), on: site)
                         back.append(await wayBack(from: renamed(entry, name), to: entry.path))
+                        done.append((entry, renamed(entry, name)))
                     } catch where error.isAboutAccess {
                         back.append(nil)
                         try await app.transfers.finishMove(entry, to: renamed(entry, name), on: site, secret: secret)
@@ -390,6 +481,7 @@ final class PaneModel {
         }
         refresh()
         note("Rename", back)
+        await updateResults(done.map(\.from), now: done.map(\.to))
     }
 
     /// From this size a file's copy shows in the transfer list, where it can be stopped.
@@ -451,6 +543,7 @@ final class PaneModel {
         }
         if let failure { error = failure }
         refresh(keepingError: failure != nil)
+        await updateResults(items, now: items.map(\.path))
         return failure == nil
     }
 
@@ -527,7 +620,7 @@ final class PaneModel {
     func delete(_ items: [FileEntry]) async {
         pendingChanges += 1
         defer { pendingChanges -= 1 }
-        var trashed: [PutBack?] = []
+        var trashed: [PutBack?] = [], failed = false
         do {
             if isLocal {
                 for item in items.topmost {
@@ -542,8 +635,11 @@ final class PaneModel {
         } catch {
             if error.isConnectionLost { onConnectionLost?() }
             self.error = describe(error)
+            failed = true
         }
         refresh()
         note("Move to Trash", trashed)
+        // Without an error nothing is left to look up.
+        await updateResults(items, now: failed ? items.map(\.path) : [])
     }
 }

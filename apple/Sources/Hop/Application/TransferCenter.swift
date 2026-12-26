@@ -80,10 +80,20 @@ final class TransferCenter {
     // MARK: Commands: starting
 
     func upload(_ paths: [String], to folder: String, on site: Site, secret: String?) {
+        guard haveOwnNames(paths.map(FilePath.leaf)) else { return }
         _ = queue.upload(site: site, secret: secret, localPaths: paths, remoteDir: folder)
     }
 
+    /// Files from several folders can share a name, and in one folder the last would replace the first.
+    private func haveOwnNames(_ names: [String]) -> Bool {
+        var seen = Set<String>()
+        guard let twice = names.first(where: { !seen.insert($0).inserted }) else { return true }
+        toasts.show(.danger, "Nothing was copied", "Two of them are called “\(twice)”. Copy them one at a time, to different folders.")
+        return false
+    }
+
     func download(_ entries: [FileEntry], to folder: String, from site: Site, secret: String?) {
+        guard haveOwnNames(entries.map(\.name)) else { return }
         _ = queue.download(site: site, secret: secret, entries: entries, localDir: folder)
     }
 

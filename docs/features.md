@@ -35,6 +35,15 @@
   batch rename (replace text, add text, number), delete (local deletes go to the Trash;
   server deletes ask first unless you turn that off). A new file is empty, and never
   replaces one that is there
+- The filter (⌘F) looks in the open folder. Choose Subfolders too, or press ⌥⌘F, to search every folder
+  inside it by name
+  - Results show up as they are found, each with its folder. Open, preview, download or change them as
+    in any list, or choose Show in Its Folder in the right-click menu
+  - Stop ends the search and keeps what was found. ⌘R searches again
+  - Links are found but not followed. Some FTP servers don't say what is a link, so Hop can't tell there
+  - On a server Hop reads at most 3 folders at once and 10,000 in all, on this Mac 200,000, and shows up
+    to 5,000 results. It says so when it stops there, or when a folder couldn't be read
+  - Folders and files that start with a dot are left out while hidden files are hidden
 - Duplicate files and folders, on this Mac and on servers. Folders and files from 16 MB show in the
   transfer list, where they can be stopped
   - A folder's copy is called "site 2 (unfinished)" until all of it is there, and is deleted if it
@@ -125,7 +134,7 @@
   it inside. Drag it to the edge of a folder heading to move it back out.
   Pinned shortcuts keep their own order. Hop saves both orders automatically.
 - Keyboard first: ⌘C copy, ⌘V paste, ⌥⌘V move here, ⌘Z undo, ⌘U upload, ⌘D download, ⌘I info, ⌘⌫ delete, ⌘T new tab,
-  ⌘[ / ⌘] / ⌘↑ to navigate, ⇧⌘G to type a path, ⇧⌘N new folder, ⌘F filter,
+  ⌘[ / ⌘] / ⌘↑ to navigate, ⇧⌘G to type a path, ⇧⌘N new folder, ⌘F filter, ⌥⌘F search subfolders,
   ⌘E disconnect, ⌘R refresh
 - Settings: appearance, hidden files, delete confirmation, what double-click
   does, transfers at once, notifications, export and import of servers

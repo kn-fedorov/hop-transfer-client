@@ -31,6 +31,9 @@ with the same number. New entries go under Unreleased.
   why, if something has changed since
 - Favorite folders in the sidebar, on this Mac and on saved servers: drag a folder there, or choose Add to
   Favorites (⌃⌘T). Opening one connects first if needed. Removing one leaves the folder alone
+- The filter can look in subfolders too, on this Mac and on servers (⌥⌘F). Results show up with their folder
+  as they are found, and Hop says so if it couldn't look everywhere
+- Copying two files with the same name into one folder at once is refused, as one would replace the other
 
 ## 0.1.0
 

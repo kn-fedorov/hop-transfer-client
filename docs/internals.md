@@ -176,7 +176,10 @@ multipart uploads on S3. Only a crash or a power cut can leave one of those behi
 
 Hop keeps tabs, favorite folders and saved servers in the sidebar. Favorites are kept with the order of
 the sidebar (`ServerSidebarData`): a name, a path and the ID of a saved server, never a password. Each pane has its own path
-and filter (⌘F). Press Escape in the filter to clear it. Upload and Download
+and filter (⌘F). Press Escape in the filter to clear it.
+Searching subfolders is one engine call (`application/search.rs`): the engine lists the folders, nearest
+first, and asks the app which names match, so both ways of filtering agree. A pane runs one search at a
+time, and its results replace the list until the filter is closed or another folder opened. Upload and Download
 share the toolbar. Sync is off for now: `Feature.sync` brings it back. Click Info or Transfers to show the side panel, and
 click the selected button again to hide it.
 

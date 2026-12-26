@@ -65,6 +65,12 @@ struct HopCommands: Commands {
             Button("Filter Folder") { pane?.filterFocusRequest += 1 }
                 .keyboardShortcut("f")
                 .disabled(pane == nil)
+            Button("Search Subfolders") {
+                pane?.filterFocusRequest += 1
+                pane?.searchesSubfolders = true
+            }
+                .keyboardShortcut("f", modifiers: [.command, .option])
+                .disabled(pane == nil)
         }
         CommandGroup(before: .toolbar) {
             Button(showHidden ? "Hide Hidden Files" : "Show Hidden Files") { showHidden.toggle() }
@@ -124,7 +130,7 @@ struct HopCommands: Commands {
             }
             .keyboardShortcut(.tab, modifiers: [.control])
             Divider()
-            Button("Refresh") { pane?.refresh() }
+            Button("Refresh") { pane?.reload() }
                 .keyboardShortcut("r")
                 .disabled(pane == nil)
         }

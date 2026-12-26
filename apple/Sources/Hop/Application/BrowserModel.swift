@@ -158,6 +158,7 @@ final class BrowserModel: Identifiable {
         disposed = true
         disconnect()
         leftServer?.dispose()
+        macPane?.stopSearch()
         if let macPane { Task { await macPane.connection.close() } }
     }
 
@@ -225,6 +226,7 @@ final class BrowserModel: Identifiable {
         lost = nil
         guard let pane = remote else { return }
         lastRemotePath = pane.path
+        pane.stopSearch()
         remote = nil
         // Steps on a server that is only out of reach stay.
         if !pane.isLocal { undo.forget(pane.site.address) }

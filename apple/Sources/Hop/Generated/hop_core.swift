@@ -667,6 +667,12 @@ public protocol ConnectionProtocol: AnyObject, Sendable {
     func rename(entry: FileEntry, newName: String) async throws 
     
     /**
+     * Looks for names in a folder and in the folders inside it, a few folders at a time. Leaves out
+     * what starts with a dot unless `hidden`. The watcher is called from a worker thread.
+     */
+    func searchInside(folder: String, hidden: Bool, watcher: SearchWatcher) async throws  -> SearchReport
+    
+    /**
      * Changes a file's or folder's permission bits (0o7777).
      */
     func setPermissions(entry: FileEntry, mode: UInt32) async throws 
@@ -1011,6 +1017,27 @@ open func rename(entry: FileEntry, newName: String)async throws   {
             completeFunc: ffi_hop_core_rust_future_complete_void,
             freeFunc: ffi_hop_core_rust_future_free_void,
             liftFunc: { $0 },
+            errorHandler: FfiConverterTypeHopError_lift
+        )
+}
+    
+    /**
+     * Looks for names in a folder and in the folders inside it, a few folders at a time. Leaves out
+     * what starts with a dot unless `hidden`. The watcher is called from a worker thread.
+     */
+open func searchInside(folder: String, hidden: Bool, watcher: SearchWatcher)async throws  -> SearchReport  {
+    return
+        try  await uniffiRustCallAsync(
+            rustFutureFunc: {
+                uniffi_hop_core_fn_method_connection_search_inside(
+                    self.uniffiCloneHandle(),
+                    FfiConverterString.lower(folder),FfiConverterBool.lower(hidden),FfiConverterTypeSearchWatcher_lower(watcher)
+                )
+            },
+            pollFunc: ffi_hop_core_rust_future_poll_rust_buffer,
+            completeFunc: ffi_hop_core_rust_future_complete_rust_buffer,
+            freeFunc: ffi_hop_core_rust_future_free_rust_buffer,
+            liftFunc: FfiConverterTypeSearchReport_lift,
             errorHandler: FfiConverterTypeHopError_lift
         )
 }
@@ -1909,6 +1936,264 @@ public func FfiConverterTypePermissionWatcher_lift(_ handle: UInt64) throws -> P
 #endif
 public func FfiConverterTypePermissionWatcher_lower(_ value: PermissionWatcher) -> UInt64 {
     return FfiConverterTypePermissionWatcher.lower(value)
+}
+
+
+
+
+
+
+/**
+ * Is asked about every folder as soon as it has been listed.
+ */
+public protocol SearchWatcher: AnyObject, Sendable {
+    
+    /**
+     * Which of these names are looked for, by their place in the list. The app decides, so that
+     * a search finds what its filter finds.
+     */
+    func matching(names: [String])  -> [UInt32]
+    
+    /**
+     * What was found in one more folder, and how many have been looked into. False stops the
+     * search. What is under way at that moment is still finished.
+     */
+    func found(items: [FileEntry], folders: UInt64)  -> Bool
+    
+}
+/**
+ * Is asked about every folder as soon as it has been listed.
+ */
+open class SearchWatcherImpl: SearchWatcher, @unchecked Sendable {
+    fileprivate let handle: UInt64
+
+    /// Used to instantiate a [FFIObject] without an actual handle, for fakes in tests, mostly.
+#if swift(>=5.8)
+    @_documentation(visibility: private)
+#endif
+    public struct NoHandle {
+        public init() {}
+    }
+
+    // TODO: We'd like this to be `private` but for Swifty reasons,
+    // we can't implement `FfiConverter` without making this `required` and we can't
+    // make it `required` without making it `public`.
+#if swift(>=5.8)
+    @_documentation(visibility: private)
+#endif
+    required public init(unsafeFromHandle handle: UInt64) {
+        self.handle = handle
+    }
+
+    // This constructor can be used to instantiate a fake object.
+    // - Parameter noHandle: Placeholder value so we can have a constructor separate from the default empty one that may be implemented for classes extending [FFIObject].
+    //
+    // - Warning:
+    //     Any object instantiated with this constructor cannot be passed to an actual Rust-backed object. Since there isn't a backing handle the FFI lower functions will crash.
+#if swift(>=5.8)
+    @_documentation(visibility: private)
+#endif
+    public init(noHandle: NoHandle) {
+        self.handle = 0
+    }
+
+#if swift(>=5.8)
+    @_documentation(visibility: private)
+#endif
+    public func uniffiCloneHandle() -> UInt64 {
+        return try! rustCall { uniffi_hop_core_fn_clone_searchwatcher(self.handle, $0) }
+    }
+    // No primary constructor declared for this class.
+
+    deinit {
+        if handle == 0 {
+            // Mock objects have handle=0 don't try to free them
+            return
+        }
+
+        try! rustCall { uniffi_hop_core_fn_free_searchwatcher(handle, $0) }
+    }
+
+    
+
+    
+    /**
+     * Which of these names are looked for, by their place in the list. The app decides, so that
+     * a search finds what its filter finds.
+     */
+open func matching(names: [String]) -> [UInt32]  {
+    return try!  FfiConverterSequenceUInt32.lift(try! rustCall() {
+    uniffi_hop_core_fn_method_searchwatcher_matching(
+            self.uniffiCloneHandle(),
+        FfiConverterSequenceString.lower(names),$0
+    )
+})
+}
+    
+    /**
+     * What was found in one more folder, and how many have been looked into. False stops the
+     * search. What is under way at that moment is still finished.
+     */
+open func found(items: [FileEntry], folders: UInt64) -> Bool  {
+    return try!  FfiConverterBool.lift(try! rustCall() {
+    uniffi_hop_core_fn_method_searchwatcher_found(
+            self.uniffiCloneHandle(),
+        FfiConverterSequenceTypeFileEntry.lower(items),
+        FfiConverterUInt64.lower(folders),$0
+    )
+})
+}
+    
+
+    
+}
+
+
+
+// Put the implementation in a struct so we don't pollute the top-level namespace
+fileprivate struct UniffiCallbackInterfaceSearchWatcher {
+
+    // Create the VTable using a series of closures.
+    // Swift automatically converts these into C callback functions.
+    //
+    // Store the vtable directly.
+    static let vtable: UniffiVTableCallbackInterfaceSearchWatcher = UniffiVTableCallbackInterfaceSearchWatcher(
+        uniffiFree: { (uniffiHandle: UInt64) -> () in
+            do {
+                try FfiConverterTypeSearchWatcher.handleMap.remove(handle: uniffiHandle)
+            } catch {
+                print("Uniffi callback interface SearchWatcher: handle missing in uniffiFree")
+            }
+        },
+        uniffiClone: { (uniffiHandle: UInt64) -> UInt64 in
+            do {
+                return try FfiConverterTypeSearchWatcher.handleMap.clone(handle: uniffiHandle)
+            } catch {
+                fatalError("Uniffi callback interface SearchWatcher: handle missing in uniffiClone")
+            }
+        },
+        matching: { (
+            uniffiHandle: UInt64,
+            names: RustBuffer,
+            uniffiOutReturn: UnsafeMutablePointer<RustBuffer>,
+            uniffiCallStatus: UnsafeMutablePointer<RustCallStatus>
+        ) in
+            let makeCall = {
+                () throws -> [UInt32] in
+                guard let uniffiObj = try? FfiConverterTypeSearchWatcher.handleMap.get(handle: uniffiHandle) else {
+                    throw UniffiInternalError.unexpectedStaleHandle
+                }
+                return uniffiObj.matching(
+                     names: try FfiConverterSequenceString.lift(names)
+                )
+            }
+
+            
+            let writeReturn = { uniffiOutReturn.pointee = FfiConverterSequenceUInt32.lower($0) }
+            uniffiTraitInterfaceCall(
+                callStatus: uniffiCallStatus,
+                makeCall: makeCall,
+                writeReturn: writeReturn
+            )
+        },
+        found: { (
+            uniffiHandle: UInt64,
+            items: RustBuffer,
+            folders: UInt64,
+            uniffiOutReturn: UnsafeMutablePointer<Int8>,
+            uniffiCallStatus: UnsafeMutablePointer<RustCallStatus>
+        ) in
+            let makeCall = {
+                () throws -> Bool in
+                guard let uniffiObj = try? FfiConverterTypeSearchWatcher.handleMap.get(handle: uniffiHandle) else {
+                    throw UniffiInternalError.unexpectedStaleHandle
+                }
+                return uniffiObj.found(
+                     items: try FfiConverterSequenceTypeFileEntry.lift(items),
+                     folders: try FfiConverterUInt64.lift(folders)
+                )
+            }
+
+            
+            let writeReturn = { uniffiOutReturn.pointee = FfiConverterBool.lower($0) }
+            uniffiTraitInterfaceCall(
+                callStatus: uniffiCallStatus,
+                makeCall: makeCall,
+                writeReturn: writeReturn
+            )
+        }
+    )
+
+    // Rust stores this pointer for future callback invocations, so it must live
+    // for the process lifetime (not just for the init function call).
+    //
+    // `nonisolated(unsafe)` is needed under Swift 6 strict concurrency.
+    // This is safe because the pointee is initialized once during static init
+    // and never mutated by either side of the FFI.  Its fields are C function pointers.
+    nonisolated(unsafe) static let vtablePtr: UnsafePointer<UniffiVTableCallbackInterfaceSearchWatcher> = {
+        let ptr = UnsafeMutablePointer<UniffiVTableCallbackInterfaceSearchWatcher>.allocate(capacity: 1)
+        ptr.initialize(to: vtable)
+        return UnsafePointer(ptr)
+    }()
+}
+
+private func uniffiCallbackInitSearchWatcher() {
+    uniffi_hop_core_fn_init_callback_vtable_searchwatcher(UniffiCallbackInterfaceSearchWatcher.vtablePtr)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeSearchWatcher: FfiConverter {
+    fileprivate static let handleMap = UniffiHandleMap<SearchWatcher>()
+
+    typealias FfiType = UInt64
+    typealias SwiftType = SearchWatcher
+
+    public static func lift(_ handle: UInt64) throws -> SearchWatcher {
+        if ((handle & 1) == 0) {
+            // Rust-generated handle, construct a new class that uses the handle to implement the
+            // interface
+            return SearchWatcherImpl(unsafeFromHandle: handle)
+        } else {
+            // Swift-generated handle, get the object from the handle map
+            return try handleMap.remove(handle: handle)
+        }
+    }
+
+    public static func lower(_ value: SearchWatcher) -> UInt64 {
+         if let rustImpl = value as? SearchWatcherImpl {
+             // Rust-implemented object.  Clone the handle and return it
+            return rustImpl.uniffiCloneHandle()
+         } else {
+            // Swift object, generate a new vtable handle and return that.
+            return handleMap.insert(obj: value)
+         }
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SearchWatcher {
+        let handle: UInt64 = try readInt(&buf)
+        return try lift(handle)
+    }
+
+    public static func write(_ value: SearchWatcher, into buf: inout [UInt8]) {
+        writeInt(&buf, lower(value))
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSearchWatcher_lift(_ handle: UInt64) throws -> SearchWatcher {
+    return try FfiConverterTypeSearchWatcher.lift(handle)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSearchWatcher_lower(_ value: SearchWatcher) -> UInt64 {
+    return FfiConverterTypeSearchWatcher.lower(value)
 }
 
 
@@ -3418,6 +3703,86 @@ public func FfiConverterTypePutBack_lift(_ buf: RustBuffer) throws -> PutBack {
 #endif
 public func FfiConverterTypePutBack_lower(_ value: PutBack) -> RustBuffer {
     return FfiConverterTypePutBack.lower(value)
+}
+
+
+public struct SearchReport: Equatable, Hashable {
+    /**
+     * Folders looked into.
+     */
+    public var folders: UInt64
+    /**
+     * Folders that couldn't be read, and why the first one couldn't.
+     */
+    public var unread: UInt64
+    public var reason: String?
+    /**
+     * Nil when it got to every folder.
+     */
+    public var end: SearchEnd?
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(
+        /**
+         * Folders looked into.
+         */folders: UInt64, 
+        /**
+         * Folders that couldn't be read, and why the first one couldn't.
+         */unread: UInt64, reason: String?, 
+        /**
+         * Nil when it got to every folder.
+         */end: SearchEnd?) {
+        self.folders = folders
+        self.unread = unread
+        self.reason = reason
+        self.end = end
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension SearchReport: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeSearchReport: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SearchReport {
+        return
+            try SearchReport(
+                folders: FfiConverterUInt64.read(from: &buf), 
+                unread: FfiConverterUInt64.read(from: &buf), 
+                reason: FfiConverterOptionString.read(from: &buf), 
+                end: FfiConverterOptionTypeSearchEnd.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: SearchReport, into buf: inout [UInt8]) {
+        FfiConverterUInt64.write(value.folders, into: &buf)
+        FfiConverterUInt64.write(value.unread, into: &buf)
+        FfiConverterOptionString.write(value.reason, into: &buf)
+        FfiConverterOptionTypeSearchEnd.write(value.end, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSearchReport_lift(_ buf: RustBuffer) throws -> SearchReport {
+    return try FfiConverterTypeSearchReport.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSearchReport_lower(_ value: SearchReport) -> RustBuffer {
+    return FfiConverterTypeSearchReport.lower(value)
 }
 
 
@@ -5028,6 +5393,83 @@ public func FfiConverterTypePasscodeAnswer_lower(_ value: PasscodeAnswer) -> Rus
 
 // Note that we don't yet support `indirect` for enums.
 // See https://github.com/mozilla/uniffi-rs/issues/396 for further discussion.
+/**
+ * Why a search ended with folders left.
+ */
+
+public enum SearchEnd: Equatable, Hashable {
+    
+    case stopped
+    case tooManyFolders
+    case tooManyResults
+
+
+
+
+
+}
+
+#if compiler(>=6)
+extension SearchEnd: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeSearchEnd: FfiConverterRustBuffer {
+    typealias SwiftType = SearchEnd
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SearchEnd {
+        let variant: Int32 = try readInt(&buf)
+        switch variant {
+        
+        case 1: return .stopped
+        
+        case 2: return .tooManyFolders
+        
+        case 3: return .tooManyResults
+        
+        default: throw UniffiInternalError.unexpectedEnumCase
+        }
+    }
+
+    public static func write(_ value: SearchEnd, into buf: inout [UInt8]) {
+        switch value {
+        
+        
+        case .stopped:
+            writeInt(&buf, Int32(1))
+        
+        
+        case .tooManyFolders:
+            writeInt(&buf, Int32(2))
+        
+        
+        case .tooManyResults:
+            writeInt(&buf, Int32(3))
+        
+        }
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSearchEnd_lift(_ buf: RustBuffer) throws -> SearchEnd {
+    return try FfiConverterTypeSearchEnd.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSearchEnd_lower(_ value: SearchEnd) -> RustBuffer {
+    return FfiConverterTypeSearchEnd.lower(value)
+}
+
+
+// Note that we don't yet support `indirect` for enums.
+// See https://github.com/mozilla/uniffi-rs/issues/396 for further discussion.
 
 public enum SyncAction: Equatable, Hashable {
     
@@ -5703,6 +6145,55 @@ fileprivate struct FfiConverterOptionData: FfiConverterRustBuffer {
         case 1: return try FfiConverterData.read(from: &buf)
         default: throw UniffiInternalError.unexpectedOptionalTag
         }
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+fileprivate struct FfiConverterOptionTypeSearchEnd: FfiConverterRustBuffer {
+    typealias SwiftType = SearchEnd?
+
+    public static func write(_ value: SwiftType, into buf: inout [UInt8]) {
+        guard let value = value else {
+            writeInt(&buf, Int8(0))
+            return
+        }
+        writeInt(&buf, Int8(1))
+        FfiConverterTypeSearchEnd.write(value, into: &buf)
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SwiftType {
+        switch try readInt(&buf) as Int8 {
+        case 0: return nil
+        case 1: return try FfiConverterTypeSearchEnd.read(from: &buf)
+        default: throw UniffiInternalError.unexpectedOptionalTag
+        }
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+fileprivate struct FfiConverterSequenceUInt32: FfiConverterRustBuffer {
+    typealias SwiftType = [UInt32]
+
+    public static func write(_ value: [UInt32], into buf: inout [UInt8]) {
+        let len = Int32(value.count)
+        writeInt(&buf, len)
+        for item in value {
+            FfiConverterUInt32.write(item, into: &buf)
+        }
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> [UInt32] {
+        let len: Int32 = try readInt(&buf)
+        var seq = [UInt32]()
+        seq.reserveCapacity(Int(len))
+        for _ in 0 ..< len {
+            seq.append(try FfiConverterUInt32.read(from: &buf))
+        }
+        return seq
     }
 }
 
@@ -6422,6 +6913,12 @@ private let initializationResult: InitializationResult = {
     if (uniffi_hop_core_checksum_method_permissionwatcher_goes_on() != 44479) {
         return InitializationResult.apiChecksumMismatch
     }
+    if (uniffi_hop_core_checksum_method_searchwatcher_matching() != 24472) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_hop_core_checksum_method_searchwatcher_found() != 2573) {
+        return InitializationResult.apiChecksumMismatch
+    }
     if (uniffi_hop_core_checksum_method_driftsettings_drift_is_running() != 53462) {
         return InitializationResult.apiChecksumMismatch
     }
@@ -6498,6 +6995,9 @@ private let initializationResult: InitializationResult = {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_hop_core_checksum_method_connection_rename() != 12251) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_hop_core_checksum_method_connection_search_inside() != 11756) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_hop_core_checksum_method_connection_set_permissions() != 7486) {
@@ -6579,6 +7079,7 @@ private let initializationResult: InitializationResult = {
     uniffiCallbackInitDriftSettings()
     uniffiCallbackInitHostKeyVerifier()
     uniffiCallbackInitPermissionWatcher()
+    uniffiCallbackInitSearchWatcher()
     uniffiCallbackInitTransferObserver()
     return InitializationResult.ok
 }()

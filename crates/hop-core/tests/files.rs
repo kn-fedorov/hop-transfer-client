@@ -7,8 +7,9 @@ use std::sync::Arc;
 use hop_core::application::file_commands::FileCommands;
 use hop_core::application::file_queries::FileQueries;
 use hop_core::domain::error::HopError;
+use hop_core::application::search::{self, SearchEnd, SearchLimits, SearchReport, SearchWatcher};
 use hop_core::application::permissions::{PermissionProgress, PermissionReport, PermissionWatcher, PermissionsInside};
-use hop_core::domain::file::{FileEntry, FileSystem, PutBack};
+use hop_core::domain::file::{FileEntry, FileSystem, Progress, PutBack, Resume};
 use hop_core::domain::sync::*;
 use hop_core::infrastructure::local_disk::Disk;
 use support::*;
@@ -324,4 +325,135 @@ async fn lists_everything_in_a_folder_or_fails() {
     // A name that a transfer leaves out.
     server.planted.lock().unwrap().push("../up".into());
     assert!(c.contents(&d).await.is_err());
+}
+
+/// Looks for a piece of a name, and stops after so many folders.
+struct Looking {
+    text: &'static str,
+    stop_after: u64,
+    found: std::sync::Mutex<Vec<String>>,
+}
+
+impl Looking {
+    fn new(text: &'static str, stop_after: u64) -> Self {
+        Self { text, stop_after, found: Default::default() }
+    }
+    fn found(&self) -> Vec<String> {
+        self.found.lock().unwrap().clone()
+    }
+}
+
+impl SearchWatcher for Looking {
+    fn matching(&self, names: Vec<String>) -> Vec<u32> {
+        (0..).zip(&names).filter(|(_, n)| n.contains(self.text)).map(|(i, _)| i).collect()
+    }
+    fn found(&self, items: Vec<FileEntry>, folders: u64) -> bool {
+        self.found.lock().unwrap().extend(items.into_iter().map(|e| e.path));
+        folders < self.stop_after
+    }
+}
+
+#[tokio::test]
+async fn searches_subfolders_nearest_first() {
+    let server = Server::new();
+    for d in ["/site", "/site/a", "/site/a/note folder", "/site/a/deep", "/site/.git", "/other"] {
+        server.folder(d);
+    }
+    for f in ["/site/note", "/site/a/note.txt", "/site/a/deep/my note", "/site/a/deep/else", "/site/.git/note", "/other/note"] {
+        server.file(f, "x");
+    }
+    let (_, q) = open(&server);
+    let l = Looking::new("note", u64::MAX);
+    let r = q.search_inside("/site", false, &l).await.unwrap();
+    assert_eq!(l.found(), ["/site/note", "/site/a/note folder", "/site/a/note.txt", "/site/a/deep/my note"]);
+    assert_eq!(r, SearchReport { folders: 4, ..Default::default() });
+    let l = Looking::new("note", u64::MAX);
+    assert_eq!(q.search_inside("/site", true, &l).await.unwrap().folders, 5);
+    assert!(l.found().contains(&"/site/.git/note".to_string()));
+
+    // Names that would lead elsewhere are neither found nor entered.
+    server.planted.lock().unwrap().extend(["../note".to_string(), "note/../..".into()]);
+    let l = Looking::new("note", u64::MAX);
+    q.search_inside("/site", false, &l).await.unwrap();
+    assert_eq!(l.found().len(), 4);
+}
+
+#[tokio::test]
+async fn a_search_says_what_it_left_out() {
+    let server = Server::new();
+    for n in 0..20 {
+        server.folder(&format!("/d{n:02}"));
+        server.file(&format!("/d{n:02}/note"), "x");
+    }
+    let (_, q) = open(&server);
+    let fs = MemoryFs(server.clone());
+    let few = SearchLimits { at_once: 1, folders: 100, results: 100 };
+
+    let l = Looking::new("note", 6);
+    let r = q.search_inside("/", false, &l).await.unwrap();
+    assert_eq!((r.end, r.folders, l.found().len()), (Some(SearchEnd::Stopped), 6, 5));
+    // Too late to leave anything out.
+    assert_eq!(q.search_inside("/", false, &Looking::new("note", 21)).await.unwrap().end, None);
+
+    let l = Looking::new("note", u64::MAX);
+    let r = search::inside(&fs, "/", false, SearchLimits { folders: 8, ..few }, &l).await.unwrap();
+    assert_eq!((r.end, r.folders, l.found().len()), (Some(SearchEnd::TooManyFolders), 8, 7));
+    let r = search::inside(&fs, "/", false, SearchLimits { folders: 21, ..few }, &Looking::new("note", u64::MAX)).await.unwrap();
+    assert_eq!((r.end, r.folders), (None, 21));
+    let l = Looking::new("note", u64::MAX);
+    let r = search::inside(&fs, "/", false, SearchLimits { results: 3, ..few }, &l).await.unwrap();
+    assert_eq!((r.end, l.found().len()), (Some(SearchEnd::TooManyResults), 3));
+    let r = search::inside(&fs, "/", false, SearchLimits { results: 20, ..few }, &Looking::new("note", u64::MAX)).await.unwrap();
+    assert_eq!(r.end, None);
+}
+
+#[tokio::test]
+async fn a_search_goes_on_past_closed_folders_but_not_without_a_connection() {
+    /// Refuses one folder, loses the connection at another, and counts what goes on at once.
+    struct Picky {
+        inner: MemoryFs,
+        now: std::sync::atomic::AtomicUsize,
+        most: std::sync::atomic::AtomicUsize,
+    }
+    #[async_trait::async_trait]
+    impl FileSystem for Picky {
+        fn home(&self) -> String { "/".into() }
+        fn parallel(&self) -> usize { 16 }
+        async fn list(&self, p: &str) -> hop_core::domain::error::Result<Vec<FileEntry>> {
+            use std::sync::atomic::Ordering::SeqCst;
+            self.most.fetch_max(self.now.fetch_add(1, SeqCst) + 1, SeqCst);
+            tokio::time::sleep(std::time::Duration::from_millis(2)).await;
+            self.now.fetch_sub(1, SeqCst);
+            match p {
+                "/closed" => Err(HopError::remote("/closed: permission denied")),
+                "/x/gone" => Err(HopError::connection("The server hung up.")),
+                _ => self.inner.list(p).await,
+            }
+        }
+        async fn stat(&self, p: &str) -> hop_core::domain::error::Result<FileEntry> { self.inner.stat(p).await }
+        async fn create_file(&self, _: &str) -> hop_core::domain::error::Result<()> { unreachable!() }
+        async fn mkdir(&self, _: &str) -> hop_core::domain::error::Result<()> { unreachable!() }
+        async fn remove_file(&self, _: &str) -> hop_core::domain::error::Result<()> { unreachable!() }
+        async fn remove_dir(&self, _: &str) -> hop_core::domain::error::Result<()> { unreachable!() }
+        async fn rename(&self, _: &str, _: &str) -> hop_core::domain::error::Result<()> { unreachable!() }
+        async fn download(&self, _: &str, _: &std::path::Path, _: &mut Resume, _: Progress<'_>) -> hop_core::domain::error::Result<()> { unreachable!() }
+        async fn upload(&self, _: &std::path::Path, _: &str, _: &mut Resume, _: Progress<'_>) -> hop_core::domain::error::Result<()> { unreachable!() }
+    }
+    let server = Server::new();
+    server.folder("/closed");
+    for n in 0..12 {
+        server.folder(&format!("/d{n}"));
+        server.file(&format!("/d{n}/note"), "x");
+    }
+    let fs = Picky { inner: MemoryFs(server.clone()), now: Default::default(), most: Default::default() };
+    let l = Looking::new("note", u64::MAX);
+    let r = search::inside(&fs, "/", false, SearchLimits::of(&fs), &l).await.unwrap();
+    assert_eq!((r.folders, r.unread, r.end, l.found().len()), (13, 1, None, 12));
+    assert!(r.reason.unwrap().contains("permission denied"));
+    assert_eq!(fs.most.load(std::sync::atomic::Ordering::SeqCst), 3, "goes easy on the server");
+
+    assert!(search::inside(&fs, "/closed", false, SearchLimits::of(&fs), &l).await.is_err(), "nothing was looked at");
+    server.folder("/x");
+    server.folder("/x/gone");
+    assert!(search::inside(&fs, "/", false, SearchLimits::of(&fs), &l).await.unwrap_err().is_connection_lost());
 }

@@ -187,6 +187,12 @@ struct FileTable: NSViewRepresentable {
                 tags = newTags
                 table.reloadData()
             }
+            defer {
+                if let item = parent.pane.revealing, let row = entries.firstIndex(where: { $0.path == item }) {
+                    parent.pane.revealing = nil
+                    table.scrollRowToVisible(row)
+                }
+            }
             let rows = IndexSet(entries.indices.filter { selection.contains(entries[$0].id) })
             if rows != table.selectedRowIndexes { table.selectRowIndexes(rows, byExtendingSelection: false) }
             if path != folder {
@@ -364,6 +370,8 @@ struct FileTable: NSViewRepresentable {
         private var indent: CGFloat = 0
         /// The last column on screen.
         private var atEnd = false
+        /// The folder of a search result.
+        private var place: String?
 
         /// Clicks and drags belong to the table.
         private final class Host: NSHostingView<FileCell> {
@@ -394,10 +402,12 @@ struct FileTable: NSViewRepresentable {
         func show(_ entry: FileEntry, tags: [TagColor], pane: PaneModel, atEnd: Bool) {
             self.pane = pane
             self.atEnd = atEnd
-            let depth = max(0, entry.path.split(separator: "/").count - pane.path.split(separator: "/").count - 1)
+            place = kind == .name ? pane.search?.place(of: entry) : nil
+            toolTip = place == nil ? nil : entry.path
+            let depth = pane.search != nil ? 0 : max(0, entry.path.split(separator: "/").count - pane.path.split(separator: "/").count - 1)
             indent = CGFloat(min(depth, 8)) * TableInset.indent
             if kind == .name {
-                disclosure.isHidden = !entry.isDir || entry.isSymlink
+                disclosure.isHidden = !entry.isDir || entry.isSymlink || pane.search != nil
                 let open = pane.expanded.contains(entry.path)
                 disclosure.image = open ? Self.down : Self.right
                 disclosure.setAccessibilityLabel(open ? "Collapse folder" : "Expand folder")
@@ -437,7 +447,7 @@ struct FileTable: NSViewRepresentable {
 
         private func draw() {
             let selected = backgroundStyle == .emphasized
-            host.rootView = FileCell(kind: kind, entry: entry, tags: tags, selected: selected, atEnd: atEnd)
+            host.rootView = FileCell(kind: kind, entry: entry, tags: tags, selected: selected, atEnd: atEnd, place: place)
             disclosure.contentTintColor = selected ? .white : NSColor(DS.muted)
         }
     }
@@ -490,6 +500,8 @@ struct FileCell: View {
     let selected: Bool
     /// The last column on screen, which leaves out the selection's inset.
     var atEnd = false
+    /// The folder of a search result.
+    var place: String?
 
     var body: some View {
         if let entry {
@@ -500,8 +512,16 @@ struct FileCell: View {
                         .opacity(entry.name.hasPrefix(".") ? 0.55 : 1)
                     Text(entry.name).lineLimit(1).truncationMode(.middle)
                         .foregroundStyle(selected ? Color.white : DS.text)
+                        .layoutPriority(1)
                     if entry.isSymlink {
                         Image(systemName: "arrow.turn.up.right").font(.system(size: 9)).foregroundStyle(selected ? Color.white : DS.muted)
+                    }
+                    if let place {
+                        Text(place).font(.detail).lineLimit(1).truncationMode(.head)
+                            .foregroundStyle(selected ? Color.white.opacity(0.8) : DS.muted)
+                            .padding(.leading, 4)
+                            // Long names leave it some room.
+                            .frame(minWidth: 72, alignment: .leading)
                     }
                     Spacer(minLength: 4)
                     TagDots(tags: tags, selected: selected)

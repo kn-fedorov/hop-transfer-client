@@ -3,6 +3,7 @@
 use std::path::PathBuf;
 use std::sync::Arc;
 
+use super::search::{self, SearchLimits, SearchReport, SearchWatcher};
 use crate::domain::error::{HopError, Result};
 use crate::domain::file::{walk_from, FileEntry, FileSystem};
 use crate::domain::local_disk::{Listing, LocalDisk};
@@ -34,6 +35,11 @@ impl FileQueries {
 
     pub async fn stat(&self, path: &str) -> Result<FileEntry> {
         self.fs.stat(path).await
+    }
+
+    /// Looks for names in a folder and in the folders inside it.
+    pub async fn search_inside(&self, folder: &str, hidden: bool, watcher: &dyn SearchWatcher) -> Result<SearchReport> {
+        search::inside(self.fs.as_ref(), folder, hidden, SearchLimits::of(self.fs.as_ref()), watcher).await
     }
 
     pub fn moves_slowly(&self, entry: &FileEntry) -> bool {

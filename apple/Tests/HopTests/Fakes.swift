@@ -125,6 +125,35 @@ final class FakeConnection: ConnectionProtocol, @unchecked Sendable {
         }
         return inside
     }
+    /// How long each folder takes a search, and the folders it can't read.
+    @Locked var searchDelay: Duration = .zero
+    @Locked var closed: Set<String> = []
+    @Locked var searches = 0
+    @Locked var mostSearches = 0
+    @Locked var searchError: HopError? = nil
+    func searchInside(folder: String, hidden: Bool, watcher: SearchWatcher) async throws -> SearchReport {
+        searches += 1
+        mostSearches = max(mostSearches, searches)
+        defer { searches -= 1 }
+        try note("search \(folder)\(hidden ? " hidden" : "")")
+        var report = SearchReport(folders: 0, unread: 0, reason: nil, end: nil), waiting = [folder]
+        while !waiting.isEmpty {
+            let next = waiting.removeFirst()
+            if searchDelay != .zero { try await Task.sleep(for: searchDelay) }
+            if closed.contains(next) {
+                report.unread += 1
+                report.reason = "Cannot open \(next): permission denied."
+                continue
+            }
+            let list = (folders[next] ?? []).filter { hidden || !$0.name.hasPrefix(".") }
+            report.folders += 1
+            waiting += list.filter { $0.isDir && !$0.isSymlink }.map(\.path)
+            let on = watcher.found(items: watcher.matching(names: list.map(\.name)).map { list[Int($0)] }, folders: report.folders)
+            if let searchError { throw searchError }
+            if !on, !waiting.isEmpty { report.end = .stopped; break }
+        }
+        return report
+    }
     func site() -> Site { to }
     func stat(path: String) async throws -> FileEntry {
         try note("stat \(path)")
