@@ -7,7 +7,7 @@
 <p align="center">Free, open-source file transfer for Mac over SFTP, FTP, WebDAV and S3.</p>
 
 <p align="center">
-  <a href="https://github.com/kn-fedorov/hop-transfer-client/releases/latest"><img src="https://img.shields.io/github/v/release/kn-fedorov/hop-transfer-client?label=release" alt="Latest release"></a>
+  <a href="https://github.com/coralroad/hop/releases/latest"><img src="https://img.shields.io/github/v/release/coralroad/hop?label=release" alt="Latest release"></a>
 </p>
 
 <picture>
@@ -22,7 +22,7 @@ It is at version 0.2, so expect some rough edges, and keep a backup of what matt
 
 ## Download
 
-Get the zip from the [latest release](https://github.com/kn-fedorov/hop-transfer-client/releases/latest),
+Get the zip from the [latest release](https://github.com/coralroad/hop/releases/latest),
 unzip it and move Hop to Applications. You need a Mac with Apple silicon and macOS 14.4 or later.
 
 Hop isn't notarized by Apple yet, so macOS blocks the first launch. Try to open it once, then
@@ -37,7 +37,7 @@ shasum -a 256 ~/Downloads/Hop-*-arm64.zip
 The notes also list the app's own checksum, which Hop shows in Hop > About Hop. Rather build
 it yourself? [That takes one command](#build).
 
-Older versions are on the [releases page](https://github.com/kn-fedorov/hop-transfer-client/releases),
+Older versions are on the [releases page](https://github.com/coralroad/hop/releases),
 and [CHANGELOG.md](CHANGELOG.md) says what changed in each.
 
 ## What you get

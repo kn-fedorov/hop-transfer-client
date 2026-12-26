@@ -1,9 +1,11 @@
 # Changelog
 
-Each version here has a [release](https://github.com/kn-fedorov/hop-transfer-client/releases)
+Each version here has a [release](https://github.com/coralroad/hop/releases)
 with the same number. New entries go under Unreleased.
 
 ## Unreleased
+
+- Hop's code and downloads are now at [coralroad/hop](https://github.com/coralroad/hop). Old links still lead there
 
 ## 0.2.0
 
