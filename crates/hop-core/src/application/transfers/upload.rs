@@ -29,12 +29,12 @@ pub async fn run(lanes: &Lanes<'_>, local: &Path, remote_dir: &str, t: &Arc<Trac
     let skipped_dir = |p: &Path| {
         p.strip_prefix(local.parent().unwrap_or(local)).map(|rel| {
             let parts: Vec<_> = rel.components().map(|c| c.as_os_str().to_string_lossy().into_owned()).collect();
-            parts.iter().enumerate().any(|(i, part)| t.options.skips(part, i + 1 < parts.len()))
+            parts.iter().enumerate().any(|(i, part)| t.skips(part, i + 1 < parts.len()))
         }).unwrap_or(false)
     };
     let dirs: Vec<PathBuf> = dirs.into_iter().filter(|d| {
         let rel = d.strip_prefix(local.parent().unwrap_or(local)).unwrap_or(d);
-        !rel.components().any(|c| t.options.skips(&c.as_os_str().to_string_lossy(), true))
+        !rel.components().any(|c| t.skips(&c.as_os_str().to_string_lossy(), true))
     }).collect();
     let files: Vec<(PathBuf, u64)> = files.into_iter().filter(|(f, _)| !skipped_dir(f)).collect();
     t.set_totals(files.iter().map(|f| f.1).sum(), files.len());

@@ -182,9 +182,11 @@ protocol Workspace {
     /// Shows files in Quick Look, also when it is open already. `closed` is called when it closes.
     func preview(_ paths: [String], closed: @escaping @MainActor () -> Void)
     func closePreview()
-    func trash(_ paths: [String]) throws
-    /// Copies or moves files into a folder on this Mac. Never replaces anything.
-    func place(_ paths: [String], in folder: String, moving: Bool) async throws
+    /// Returns where in the Trash it is now, if macOS says so.
+    func trash(_ path: String) throws -> String?
+    /// Copies or moves files into a folder on this Mac. Never replaces anything. Returns whether
+    /// it all stayed on one disk, from where it can simply go back.
+    @discardableResult func place(_ paths: [String], in folder: String, moving: Bool) async throws -> Bool
     /// Moves one file to an exact path.
     func move(_ path: String, to target: String) async throws
     /// Whether Hop has Full Disk Access; nil when there is no telling. Never makes macOS ask.
@@ -200,6 +202,20 @@ protocol Workspace {
     func makeReadOnly(_ path: String)
     /// Removes a copy Hop made in such a folder, once it is no longer needed.
     func discardCopy(_ path: String)
+}
+
+/// The clipboard, as far as files go.
+@MainActor
+protocol FileClipboard {
+    /// Whether there are files to paste. Doesn't read them, as macOS may ask the user about that.
+    func hasFiles() -> Bool
+    /// Files on this Mac, copied in Hop or in another app.
+    func paths() -> [String]
+    /// What Hop left there for files on a server.
+    func mark() -> String?
+
+    func copy(_ paths: [String])
+    func copy(mark: String)
 }
 
 /// Copies of server files opened in other apps, and the list of them.

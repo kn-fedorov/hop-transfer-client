@@ -17,7 +17,7 @@ pub async fn run(lanes: &Lanes<'_>, entry: &FileEntry, local_dir: &Path, t: &Arc
         files.push((entry.clone(), local_dir.join(&entry.name)));
     } else {
         // List the whole folder first so progress has a real total.
-        for folder in walk(lanes.fs.as_ref(), &entry.path, &|e| !t.options.skips(&e.name, e.is_dir)).await? {
+        for folder in walk(lanes.fs.as_ref(), &entry.path, &|e| !t.skips(&e.name, e.is_dir)).await? {
             let local = folder.rel.split('/').filter(|p| !p.is_empty()).fold(local_dir.join(&entry.name), |dir, p| dir.join(p));
             files.extend(folder.entries.into_iter().filter(|e| !e.is_dir).map(|e| {
                 let target = local.join(&e.name);

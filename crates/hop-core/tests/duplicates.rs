@@ -210,3 +210,23 @@ async fn folders_need_the_queue() {
     let c = hop_core::application::file_commands::FileCommands { fs: Arc::new(MemoryFs(server)), disk: Arc::new(hop_core::infrastructure::local_disk::Disk) };
     assert!(matches!(c.duplicate(&folder()).await, Err(HopError::Local { .. })));
 }
+
+#[test]
+fn copies_into_another_folder() {
+    for objects in [false, true] {
+        let (server, w, q) = a_folder(objects);
+        server.folder("/to");
+        w.done(q.copy_into(site(), None, folder(), "/to".into()));
+        assert!(is_whole(&server, "/to/v1.2") && is_whole(&server, "/v1.2"), "it keeps its name");
+        let end = w.done(q.copy_into(site(), None, folder(), "/to".into()));
+        assert_eq!(end.destination, "/to");
+        assert!(is_whole(&server, "/to/v1.2") && is_whole(&server, "/to/v1.2 2"), "and never replaces anything");
+        let a = FileEntry { size: 5000, ..FileEntry::new("/v1.2", "a") };
+        w.done(q.copy_into(site(), None, a, "/to".into()));
+        assert_eq!(server.read("/to/a"), server.read("/v1.2/a"));
+        for inside in ["/v1.2", "/v1.2/deep"] {
+            assert!(matches!(w.end(q.copy_into(site(), None, folder(), inside.into())).state, TransferState::Failed { .. }), "not into itself");
+        }
+        assert!(others(&server).iter().all(|p| p.starts_with("/to")), "{:?}", others(&server));
+    }
+}

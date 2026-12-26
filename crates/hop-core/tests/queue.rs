@@ -655,3 +655,40 @@ fn says_when_an_access_list_got_lost_after_all() {
     let TransferState::Failed { message } = w.end(id).state else { panic!("should say so") };
     assert!(message.contains("didn't keep its access list"), "{message}");
 }
+
+/// The app deletes the originals of a move between two places only when this says so.
+#[test]
+fn says_whether_everything_is_there_under_its_name() {
+    let dir = tempfile::tempdir().unwrap();
+    let src = dir.path().join("d");
+    std::fs::create_dir(&src).unwrap();
+    for name in ["a", "b.tmp", ".DS_Store"] {
+        std::fs::write(src.join(name), "mine").unwrap();
+    }
+    for (action, clash, skip, whole) in [
+        (ConflictAction::Skip, false, "", true),
+        (ConflictAction::Skip, false, ".DS_Store", true),
+        (ConflictAction::Skip, false, "*.tmp", false),
+        (ConflictAction::Skip, true, "", false),
+        (ConflictAction::KeepBoth, true, "", false),
+        (ConflictAction::Replace, true, "", true),
+    ] {
+        let (server, w) = (Server::new(), Watcher::new(action, false));
+        if clash {
+            server.folder("/d");
+            server.file("/d/a", "them");
+        }
+        let q = queue(Arc::new(Dial(server.clone())), w.clone(), 1);
+        q.set_options(TransferOptions { skip: vec![skip.into()], ..Default::default() });
+        assert_eq!(w.done(q.upload(site(), None, vec![text(&src)], "/".into())[0]).whole, whole, "up: {action:?} {clash} {skip}");
+        let out = dir.path().join("out");
+        std::fs::create_dir_all(out.join("d")).unwrap();
+        if clash {
+            std::fs::write(out.join("d/a"), "them").unwrap();
+        }
+        let down = w.done(q.download(site(), None, vec![folder("d")], text(&out))[0]);
+        // What a rule kept from going up isn't there to be left out on the way back.
+        assert_eq!(down.whole, whole || !skip.is_empty(), "down: {action:?} {clash} {skip}");
+        std::fs::remove_dir_all(&out).unwrap();
+    }
+}

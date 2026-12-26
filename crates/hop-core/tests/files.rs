@@ -8,7 +8,7 @@ use hop_core::application::file_commands::FileCommands;
 use hop_core::application::file_queries::FileQueries;
 use hop_core::domain::error::HopError;
 use hop_core::application::permissions::{PermissionProgress, PermissionReport, PermissionWatcher, PermissionsInside};
-use hop_core::domain::file::{FileEntry, FileSystem};
+use hop_core::domain::file::{FileEntry, FileSystem, PutBack};
 use hop_core::domain::sync::*;
 use hop_core::infrastructure::local_disk::Disk;
 use support::*;
@@ -250,4 +250,78 @@ async fn new_file() {
     assert!(c.create_file(&here, "new").await.is_err() && c.create_file(&here, "broken").await.is_err());
     assert_eq!(std::fs::read(dir.path().join("new")).unwrap(), b"mine");
     assert!(!dir.path().join("nowhere").exists());
+}
+
+#[tokio::test]
+async fn puts_back_only_what_is_as_it_was() {
+    let server = Server::new();
+    server.folder("/docs");
+    server.file("/a", "one");
+    server.file("/b", "two");
+    let (c, q) = open(&server);
+    let left = |path: &str| { let (q, path) = (q.clone(), path.to_string()); async move { q.stat(&path).await.unwrap() } };
+    let back = |left: FileEntry, to: &str| PutBack { left, to: to.into() };
+
+    // The second took the name that the first gave up.
+    c.rename(&left("/a").await, "x").await.unwrap();
+    c.rename(&left("/b").await, "a").await.unwrap();
+    c.put_back(&[back(left("/a").await, "/b"), back(left("/x").await, "/a")]).await.unwrap();
+    assert_eq!((server.read("/a").unwrap(), server.read("/b").unwrap()), (b"one".to_vec(), b"two".to_vec()));
+
+    let moved = c.move_to(&left("/b").await, "/docs").await.unwrap();
+    let step = back(left(&moved).await, "/b");
+    // Its old place was taken.
+    server.file("/b", "theirs");
+    let why = c.put_back(std::slice::from_ref(&step)).await.unwrap_err().to_string();
+    assert!(why.contains("already has something called “b”"), "{why}");
+    server.files.lock().unwrap().remove("/b");
+    // It was changed.
+    server.file("/docs/b", "longer than before");
+    let why = c.put_back(std::slice::from_ref(&step)).await.unwrap_err().to_string();
+    assert!(why.contains("“b” was changed since"), "{why}");
+    // It is gone, and then nothing else goes back either.
+    server.files.lock().unwrap().remove("/docs/b");
+    let why = c.put_back(&[back(left("/a").await, "/a2"), step]).await.unwrap_err().to_string();
+    assert!(why.contains("“b” isn’t there any more"), "{why}");
+    assert_eq!(server.names(), ["/a"]);
+}
+
+#[tokio::test]
+async fn removes_only_what_is_still_empty() {
+    let server = Server::new();
+    let (c, q) = open(&server);
+    let folder = q.stat(&c.create_folder("/", "new").await.unwrap()).await.unwrap();
+    let file = q.stat(&c.create_file("/", "note").await.unwrap()).await.unwrap();
+    server.file("/new/x", "x");
+    server.file("/note", "text");
+    assert!(c.remove_untouched(&folder).await.unwrap_err().to_string().contains("“new” isn’t empty any more"));
+    assert!(c.remove_untouched(&file).await.unwrap_err().to_string().contains("“note” was changed since"));
+    assert_eq!(server.names(), ["/new/x", "/note"]);
+    server.files.lock().unwrap().remove("/new/x");
+    server.files.lock().unwrap().get_mut("/new").unwrap().mode = Some(0o700);
+    assert!(c.remove_untouched(&folder).await.is_err(), "its permissions were changed");
+    server.files.lock().unwrap().remove("/note");
+    server.folder("/note");
+    assert!(c.remove_untouched(&file).await.is_err(), "it is a folder now");
+    let now = q.stat("/new").await.unwrap();
+    c.remove_untouched(&now).await.unwrap();
+    let left: Vec<_> = q.list("/").await.unwrap().into_iter().map(|e| e.path).collect();
+    assert_eq!(left, ["/note"]);
+}
+
+#[tokio::test]
+async fn lists_everything_in_a_folder_or_fails() {
+    let server = Server::new();
+    server.folder("/d");
+    server.folder("/d/empty");
+    server.file("/d/a", "12");
+    let (c, q) = open(&server);
+    let d = q.stat("/d").await.unwrap();
+    let all: Vec<_> = c.contents(&d).await.unwrap().into_iter().map(|e| (e.path, e.size)).collect();
+    assert_eq!(all, [("/d".into(), 0), ("/d/a".into(), 2), ("/d/empty".into(), 0)]);
+    server.list_errors.lock().unwrap().push(HopError::remote("no"));
+    assert!(c.contents(&d).await.is_err());
+    // A name that a transfer leaves out.
+    server.planted.lock().unwrap().push("../up".into());
+    assert!(c.contents(&d).await.is_err());
 }

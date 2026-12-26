@@ -89,10 +89,10 @@ extension TransferDirection {
         switch self { case .upload: "arrow.up.circle"; case .download: "arrow.down.circle"; case .move: "arrow.right.circle"; case .duplicate: "plus.circle" }
     }
     var verb: String {
-        switch self { case .upload: "Uploading"; case .download: "Downloading"; case .move: "Moving"; case .duplicate: "Duplicating" }
+        switch self { case .upload: "Uploading"; case .download: "Downloading"; case .move: "Moving"; case .duplicate: "Copying" }
     }
     var past: String {
-        switch self { case .upload: "Uploaded"; case .download: "Downloaded"; case .move: "Moved"; case .duplicate: "Duplicated" }
+        switch self { case .upload: "Uploaded"; case .download: "Downloaded"; case .move: "Moved"; case .duplicate: "Copied" }
     }
 }
 

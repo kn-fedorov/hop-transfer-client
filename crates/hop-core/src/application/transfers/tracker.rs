@@ -54,6 +54,8 @@ pub struct Tracker {
     pub options: TransferOptions,
     /// A standing answer for this transfer's clashes, once "do this for all" was ticked.
     standing: Mutex<Option<ConflictAction>>,
+    /// Something was left out or got another name.
+    partly: AtomicBool,
     conflicts: AtomicU64,
     asking: AtomicBool,
     /// The user would rather not move than lose an access list.
@@ -95,6 +97,7 @@ impl Tracker {
             files: Mutex::default(),
             options,
             standing: Mutex::new(None),
+            partly: AtomicBool::new(false),
             conflicts: AtomicU64::new(0),
             asking: AtomicBool::new(false),
             kept_access: AtomicBool::new(false),
@@ -187,6 +190,7 @@ impl Tracker {
             bytes_per_second: self.speed(),
             current_file,
             next_files,
+            whole: !self.partly.load(Ordering::Relaxed),
         });
     }
 
@@ -279,7 +283,10 @@ impl Tracker {
         let target = match action {
             ConflictAction::Skip => None,
             ConflictAction::Replace => Some(key.to_string()),
-            ConflictAction::KeepBoth => Some(with_name(&keep_both_name(name, &|c| !free(c) || claimed(&with_name(c))))),
+            ConflictAction::KeepBoth => {
+                self.not_whole();
+                Some(with_name(&keep_both_name(name, &|c| !free(c) || claimed(&with_name(c)))))
+            }
         };
         let mut state = self.state.lock().unwrap();
         if let Some(t) = &target {
@@ -409,10 +416,29 @@ impl Tracker {
 
     /// What an earlier try decided about a clash: outer None if it wasn't reached.
     pub fn settled(&self, key: &str) -> Option<Option<String>> {
-        self.state.lock().unwrap().settled.get(key).cloned()
+        let settled = self.state.lock().unwrap().settled.get(key).cloned();
+        if settled.as_ref().is_some_and(|to| to.as_deref() != Some(key)) {
+            self.not_whole();
+        }
+        settled
+    }
+
+    /// Something of the original isn't in its place at the destination.
+    pub fn not_whole(&self) {
+        self.partly.store(true, Ordering::Relaxed);
+    }
+
+    /// Whether a rule leaves this out. What macOS keeps in .DS_Store is nothing to miss.
+    pub fn skips(&self, name: &str, is_dir: bool) -> bool {
+        let skips = self.options.skips(name, is_dir);
+        if skips && name != ".DS_Store" {
+            self.not_whole();
+        }
+        skips
     }
 
     pub fn leave_out(&self, size: u64) {
+        self.not_whole();
         self.bytes_total.fetch_sub(size, Ordering::Relaxed);
         self.files_done.fetch_add(1, Ordering::Relaxed);
     }

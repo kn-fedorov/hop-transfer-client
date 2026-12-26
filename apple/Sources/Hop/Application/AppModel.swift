@@ -16,6 +16,7 @@ final class AppModel {
     let toasts: Toasts
     let preferences: Preferences
     let workspace: Workspace
+    let copied: CopiedFiles
     let connector: Connector
     let lock: AppLock
     let folderAccess: FolderAccess
@@ -31,7 +32,7 @@ final class AppModel {
     @ObservationIgnored weak var firstWindow: WindowModel?
 
     init(servers: ServerLibrary, transfers: TransferCenter, opened: OpenedFiles, keys: KeyLibrary, rules: RuleLibrary, tags: TagLibrary, log: LogStore,
-         prompts: Prompts, toasts: Toasts, preferences: Preferences, workspace: Workspace, connector: Connector, network: Network,
+         prompts: Prompts, toasts: Toasts, preferences: Preferences, workspace: Workspace, clipboard: FileClipboard, connector: Connector, network: Network,
          lock: AppLock, savedData: SavedData, installation: Installation) {
         self.servers = servers
         self.transfers = transfers
@@ -44,6 +45,7 @@ final class AppModel {
         self.toasts = toasts
         self.preferences = preferences
         self.workspace = workspace
+        copied = CopiedFiles(clipboard: clipboard)
         self.connector = connector
         self.lock = lock
         folderAccess = FolderAccess(workspace: workspace, preferences: preferences)
@@ -82,6 +84,7 @@ final class AppModel {
         try await Task.detached { try data.reset() }.value
         servers.reload()
         opened.forgetAll()
+        copied.forget()
         tags.removeServerTags()
         saveRules(Rule.starter)
         toasts.dismissAll()
