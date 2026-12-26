@@ -114,6 +114,12 @@
   add a server or delete it. Deleting a folder keeps its servers in the list.
   Each server shows its protocol. Hover over a server to pin or unpin it
   without changing its folder.
+- Favorite folders at the top of the sidebar, on this Mac and on saved servers. Drag folders there from
+  either pane or from Finder, or choose Add to Favorites in the right-click or Go menu (⌃⌘T)
+  - Click one to open it, ⌘-click for a new tab. Hop connects to its server first if needed, and says
+    so if the folder is no longer there
+  - Drag them to reorder. Rename… changes only the name in the sidebar, and Remove from Favorites
+    leaves the folder alone. Deleting a saved server takes its favorites along
 - Drag rows in either sidebar to reorder servers or entire folders. A line
   shows the insertion point. Drop a server on the middle of a folder to put
   it inside. Drag it to the edge of a folder heading to move it back out.

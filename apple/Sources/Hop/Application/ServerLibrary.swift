@@ -20,6 +20,8 @@ final class ServerLibrary {
     var pins: [String] { sidebar.pins }
     var pinnedServers: [Site] { pins.compactMap { site(id: $0) } }
 
+    var favorites: [Favorite] { sidebar.favorites ?? [] }
+
     private(set) var lastRename: FolderRename?
 
     struct FolderRename: Equatable {
@@ -98,6 +100,7 @@ final class ServerLibrary {
         data.pins.removeAll { $0 == site.id }
         data.session?.removeAll { $0.serverID == site.id }
         data.rootOrder?.removeAll { $0 == .server(site.id) }
+        data.favorites?.removeAll { $0.serverID == site.id }
         guard update(remaining, data) == .saved else { return }
         try? secrets.delete(for: site.id)
     }
@@ -135,6 +138,63 @@ final class ServerLibrary {
         }
         return update(nil, data)
     }
+
+    // MARK: Favorite folders
+
+    /// The favorite for this folder, if it is one.
+    func favorite(_ path: String, on site: Site) -> Favorite? {
+        let place = Favorite(path: path, on: site)
+        return favorites.first { $0.isSamePlace(as: place) }
+    }
+
+    @discardableResult
+    func addFavorite(_ path: String, on site: Site) -> SaveResult {
+        let new = Favorite(path: path, on: site)
+        if let known = favorite(path, on: site) { return .failed("“\(known.name)” is a favorite already.") }
+        guard new.serverID == nil || self.site(id: new.serverID) != nil else {
+            return .failed("Save “\(site.displayName)” first, so that Hop can connect to it again.")
+        }
+        return updateFavorites(favorites + [new])
+    }
+
+    /// Adds the folder, or takes it out if it is there.
+    func toggleFavorite(_ path: String, on site: Site) -> SaveResult {
+        if let known = favorite(path, on: site) { return removeFavorite(known.id) }
+        return addFavorite(path, on: site)
+    }
+
+    @discardableResult
+    func renameFavorite(_ id: String, to name: String) -> SaveResult {
+        let name = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !name.isEmpty else { return .failed("Choose a name.") }
+        guard let index = favorites.firstIndex(where: { $0.id == id }) else { return .failed("This favorite no longer exists.") }
+        var all = favorites
+        all[index].name = name
+        return updateFavorites(all)
+    }
+
+    /// Only takes it out of the sidebar. The folder stays.
+    @discardableResult
+    func removeFavorite(_ id: String) -> SaveResult { updateFavorites(favorites.filter { $0.id != id }) }
+
+    @discardableResult
+    func placeFavorite(_ id: String, relativeTo target: String, after: Bool) -> SaveResult {
+        guard id != target else { return .saved }
+        var all = favorites
+        guard let from = all.firstIndex(where: { $0.id == id }) else { return .failed("This favorite no longer exists.") }
+        let moved = all.remove(at: from)
+        guard let to = all.firstIndex(where: { $0.id == target }) else { return .failed("This favorite no longer exists.") }
+        all.insert(moved, at: to + (after ? 1 : 0))
+        return updateFavorites(all)
+    }
+
+    private func updateFavorites(_ all: [Favorite]) -> SaveResult {
+        var data = sidebar
+        data.favorites = all
+        return update(nil, data)
+    }
+
+    // MARK: Server folders
 
     func renameFolder(_ old: String, to name: String) -> SaveResult {
         let new = name.trimmingCharacters(in: .whitespacesAndNewlines)

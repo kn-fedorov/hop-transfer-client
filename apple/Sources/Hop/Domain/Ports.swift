@@ -25,6 +25,8 @@ struct ServerSidebarData: Codable, Equatable {
     // Absent in libraries saved before manual sorting.
     var rootOrder: [ServerItem]?
     var session: [TabBookmark]?
+    // Absent before Hop 0.2.
+    var favorites: [Favorite]?
 }
 
 protocol ServerStore {

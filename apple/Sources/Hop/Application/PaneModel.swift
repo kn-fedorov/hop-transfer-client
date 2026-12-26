@@ -104,6 +104,37 @@ final class PaneModel {
         }
     }
 
+    /// The folder that Add to Favorites is about: the selected one, else the one on screen.
+    var folderForFavorites: String {
+        let chosen = selectedEntries
+        return chosen.count == 1 && chosen[0].isDir ? chosen[0].path : path
+    }
+
+    func toggleFavorite(_ folder: String) {
+        if case .failed(let message) = app.servers.toggleFavorite(folder, on: site) {
+            app.toasts.show(.danger, "Couldn’t change favorites", message)
+        }
+    }
+
+    /// Goes to a favorite if it is still there, and otherwise stays and says so.
+    func visit(_ favorite: Favorite) async {
+        let start = path
+        do {
+            // S3 lists a folder that doesn't exist as an empty one.
+            if try await connection.list(path: favorite.path).isEmpty, favorite.path != "/" {
+                guard try await connection.stat(path: favorite.path).isDir else { throw HopError.Local(message: "It isn’t a folder any more.") }
+            }
+            // The user may have gone elsewhere meanwhile.
+            if path == start { navigate(to: favorite.path) }
+        } catch {
+            if error.isConnectionLost { onConnectionLost?(); return }
+            let servers = app.servers
+            app.toasts.show(.danger, "Couldn’t open “\(favorite.name)”",
+                            "\(favorite.path) on \(isLocal ? "this Mac" : site.displayName) may have been moved, renamed or deleted. \(describe(error))",
+                            action: Toast.Action(title: "Remove favorite") { servers.removeFavorite(favorite.id) })
+        }
+    }
+
     func goBack() {
         guard let p = back.popLast() else { return }
         forward.append(path)

@@ -54,6 +54,8 @@ final class BrowserModel: Identifiable {
     private(set) var lastRemotePath: String?
     private var pendingLocalPath: String?
     private var disposed = false
+    /// A favorite to show as soon as the place it is in is open.
+    private var destination: Favorite?
     private var attemptID = UUID()
     var failure: ConnectFailure?
     var error: String?
@@ -102,9 +104,34 @@ final class BrowserModel: Identifiable {
             pane.history = undo
             macPane = pane
             pane.refresh()
+            arrive()
         } catch {
             self.error = describe(error)
         }
+    }
+
+    /// Whether this Mac has a pane here, or gets one in a moment.
+    var hasThisMac: Bool { leftServer == nil || remote?.isLocal == true }
+
+    /// Shows a favorite, at once or when its server is connected. Doesn't connect by itself.
+    func show(_ favorite: Favorite) {
+        destination = favorite
+        arrive()
+    }
+
+    private func arrive() {
+        guard let favorite = destination else { return }
+        let side: Side
+        if favorite.serverID == nil {
+            side = leftServer == nil ? .local : .remote
+        } else {
+            guard lost == nil, remote?.site.id == favorite.serverID else { return }
+            side = .remote
+        }
+        guard let pane = side == .local ? local : remote, pane.isLocal == (favorite.serverID == nil) else { return }
+        destination = nil
+        activeSide = side
+        Task { await pane.visit(favorite) }
     }
 
     var connectedSite: Site? { remote?.site }
@@ -151,6 +178,7 @@ final class BrowserModel: Identifiable {
     func connect(to site: Site, secret: String?) {
         guard !disposed else { return }
         disconnect()
+        if let id = destination?.serverID, id != site.id { destination = nil }
         let attempt = UUID()
         attemptID = attempt
         let resuming = lastSite?.id == site.id && lastRemotePath != nil
@@ -170,6 +198,7 @@ final class BrowserModel: Identifiable {
                 activeSide = .remote
                 watch(pane)
                 pane.refresh()
+                arrive()
                 if site.protocol != .local && leftServer == nil && !resuming && !site.localPath.isEmpty {
                     let path = FilePath.expanded(site.localPath)
                     if let local { local.navigate(to: path) } else { pendingLocalPath = path }
@@ -273,6 +302,7 @@ final class BrowserModel: Identifiable {
             app.opened.connected(to: l.site, secret: secret)
             watch(pane)
             pane.refresh()
+            arrive()
             if let old { Task { await old.connection.close() } }
             app.toasts.show(.ok, "Reconnected to \(l.site.displayName)", l.site.hostLine)
         } catch {
