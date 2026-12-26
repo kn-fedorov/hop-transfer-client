@@ -35,10 +35,10 @@
   batch rename (replace text, add text, number), delete (local deletes go to the Trash;
   server deletes ask first unless you turn that off). A new file is empty, and never
   replaces one that is there
-- The filter (⌘F) looks in the open folder. Choose Subfolders too, or press ⌥⌘F, to search every folder
-  inside it by name
-  - Results show up as they are found, each with its folder. Open, preview, download or change them as
-    in any list, or choose Show in Its Folder in the right-click menu
+- The filter (⌘F) looks in the open folder. Choose Subfolders too, or press ⌥⌘F, to search
+  every folder inside it by name
+  - Results show up as they are found, each with its folder. Open, preview, download or change
+    them as in any list, or choose Show in Its Folder in the right-click menu
   - Stop ends the search and keeps what was found. ⌘R searches again
   - Links are found but not followed. Some FTP servers don't say what is a link, so Hop can't tell there
   - On a server Hop reads at most 3 folders at once and 10,000 in all, on this Mac 200,000, and shows up
@@ -55,11 +55,12 @@
   selection (kind, where, size, date, tags and permissions, which you can change with
   checkboxes or as a number such as 644)
 - Permissions… in the right-click menu can also change everything inside a folder, on this Mac and
-  over SFTP and FTP. Folders and files each get their own, and who can run a file stays as it is
-  unless you change Run for files. An FTP server that doesn't tell permissions leaves Hop nothing to
-  keep, so those files are counted as failed until you choose Run. Links are left alone, if the server says that they are links. Hop
-  shows how far it is, and Stop ends it and says how many items were changed. It goes on after a
-  failure and says how many items it couldn't change
+  over SFTP and FTP. Folders and files each get their own
+  - Who can run a file stays as it is, unless you change Run for files. An FTP server that doesn't
+    tell permissions leaves Hop nothing to keep, so those files count as failed until you choose Run
+  - Links are left alone, if the server says that they are links
+  - Hop shows how far it is. Stop ends it and says how many items were changed. It goes on after a
+    failure and says how many items it couldn't change
 - Quick locations above a pane that shows this Mac: your user folder, Downloads and Desktop
 - Transfers: upload and download files or whole folders, by drag and drop or the
   toolbar; several run at once (each on its own connection or more), with progress,
@@ -133,9 +134,13 @@
   shows the insertion point. Drop a server on the middle of a folder to put
   it inside. Drag it to the edge of a folder heading to move it back out.
   Pinned shortcuts keep their own order. Hop saves both orders automatically.
-- Keyboard first: ⌘C copy, ⌘V paste, ⌥⌘V move here, ⌘Z undo, ⌘U upload, ⌘D download, ⌘I info, ⌘⌫ delete, ⌘T new tab,
-  ⌘[ / ⌘] / ⌘↑ to navigate, ⇧⌘G to type a path, ⇧⌘N new folder, ⌘F filter, ⌥⌘F search subfolders,
-  ⌘E disconnect, ⌘R refresh
+- Keyboard first:
+  - Files: ⌘C copy, ⌘V paste, ⌥⌘V move here, ⌘Z undo, ⌘⌫ delete, ⇧⌘N new folder, Space Quick Look,
+    ⌘I info, ⌘U upload, ⌘D download
+  - Getting around: ⌘[ back, ⌘] forward, ⌘↑ up, ⇧⌘G type a path, ⌘F filter, ⌥⌘F search subfolders,
+    ⌃⌘T add to favorites, ⌘R refresh
+  - Tabs and windows: ⌘T new tab, ⌘1–9 switch, ⌘W close, ⌘K connect, ⌘E disconnect,
+    ⌥⌘L transfers, ⌥⌘K connection log
 - Settings: appearance, hidden files, delete confirmation, what double-click
   does, transfers at once, notifications, export and import of servers
 - Asks before quitting while transfers are running

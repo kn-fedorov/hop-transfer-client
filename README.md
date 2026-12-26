@@ -12,13 +12,13 @@
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/screens/main-dark.png">
-  <img src="docs/screens/main-light.png" alt="Hop's main window: files on this Mac on the left, files on the server on the right">
+  <img src="docs/screens/main-light.png" alt="Hop's main window: favorite folders and servers in the sidebar, files on this Mac in the middle, files on the server on the right">
 </picture>
 
 Hop shows your Mac on one side and your server on the other, and moves files between them.
 The app is SwiftUI, and the engine underneath is Rust.
 
-It is at version 0.1, so expect some rough edges.
+It is at version 0.2, so expect some rough edges, and keep a backup of what matters.
 
 ## Download
 
@@ -44,6 +44,10 @@ and [CHANGELOG.md](CHANGELOG.md) says what changed in each.
 
 - SFTP, FTP and FTPS, WebDAV, Amazon S3 and S3-compatible storage
 - Tabs with two panes, and drag and drop between them and Finder
+- Open a server file in any app, and each save goes back to the server
+- Copy, paste, move and duplicate files and folders, also within a server, and undo with ⌘Z
+- Quick Look with Space, favorite folders in the sidebar, and a search through subfolders
+- Permissions for a file, or for everything inside a folder
 - Transfers you can pause, resume and retry, which carry on by themselves after a lost
   connection or a sleeping Mac
 - Many files at once, so folders full of small ones don't crawl
@@ -86,7 +90,6 @@ HOP_PASSWORD=<secret key> HOP_REGION=eu-west-1 target/release/hop ls s3://ACCESS
 ## Next
 
 - Google Drive, Dropbox and other cloud storage
-- Edit a remote file in place
 - Universal (arm64 + x86_64) build, notarized releases
 - Windows and Linux front ends on the same engine
 
