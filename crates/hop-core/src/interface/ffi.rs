@@ -10,6 +10,7 @@ use super::composition::{self, app};
 use crate::application::permissions::{PermissionReport, PermissionWatcher, PermissionsInside};
 use crate::application::file_commands::FileCommands;
 use crate::application::file_queries::FileQueries;
+use crate::application::search::{SearchReport, SearchWatcher};
 use crate::application::transfers::TransferService;
 use crate::domain::activity::LogLine;
 use crate::domain::app_data::DataKind;
@@ -244,6 +245,13 @@ impl Connection {
     pub async fn stat(&self, path: String) -> Result<FileEntry> {
         let q = self.queries.clone();
         on_runtime(async move { q.stat(&path).await }).await
+    }
+
+    /// Looks for names in a folder and in the folders inside it, a few folders at a time. Leaves out
+    /// what starts with a dot unless `hidden`. The watcher is called from a worker thread.
+    pub async fn search_inside(&self, folder: String, hidden: bool, watcher: Arc<dyn SearchWatcher>) -> Result<SearchReport> {
+        let q = self.queries.clone();
+        on_runtime(async move { q.search_inside(&folder, hidden, watcher.as_ref()).await }).await
     }
 
     /// True when moving or renaming this takes copying it on the server, which can take long:

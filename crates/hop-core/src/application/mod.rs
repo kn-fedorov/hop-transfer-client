@@ -13,4 +13,5 @@ pub mod passcode;
 pub mod permissions;
 pub mod queries;
 pub mod reset;
+pub mod search;
 pub mod transfers;

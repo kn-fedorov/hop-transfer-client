@@ -604,12 +604,14 @@ struct Banner: View {
     var action: (title: String, run: () -> Void)? = nil
     /// Shows a bar below the text: how far it is, or nil inside for not known yet.
     var progress: Double??
+    var symbol: String?
+    var lines = 2
 
     var body: some View {
         HStack(spacing: 12) {
-            Symbol(name: tone == .warning ? "wifi" : tone == .info ? "info" : "exclamationmark", color: color, size: 24)
+            Symbol(name: symbol ?? (tone == .warning ? "wifi" : tone == .info ? "info" : "exclamationmark"), color: color, size: 24)
             VStack(alignment: .leading, spacing: 4) {
-                Text(text).font(.plain).monospacedDigit().foregroundStyle(DS.text).lineLimit(2)
+                Text(text).font(.plain).monospacedDigit().foregroundStyle(DS.text).lineLimit(lines)
                 if let progress { ProgressView(value: progress).progressViewStyle(.linear).controlSize(.small) }
             }
             Spacer(minLength: 0)

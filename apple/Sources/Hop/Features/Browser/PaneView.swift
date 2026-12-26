@@ -93,6 +93,7 @@ struct PaneView: View {
                     .frame(maxWidth: .infinity).frame(height: DS.Height.side, alignment: .bottom)
             }
             header
+            if showsFilter { scopes }
             banners
             table
                 .overlay {
@@ -115,6 +116,7 @@ struct PaneView: View {
         .onChange(of: pane.newFolderRequest) { newFolder = true }
         .onChange(of: pane.newFileRequest) { newFile = true }
         .onChange(of: pane.filterFocusRequest) { showFilter() }
+        .onChange(of: pane.filter) { if pane.filter.isEmpty && !filterFocused { filtering = false } }
         .onChange(of: filterFocused) { _, focused in
             if !focused && pane.filter.isEmpty { filtering = false }
         }
@@ -132,9 +134,42 @@ struct PaneView: View {
             Banner(tone: .danger, text: error, action: ("Dismiss", { pane.error = nil }))
                 .padding(.horizontal, 8).padding(.bottom, 8)
         }
+        searchBanner
         if let run = pane.permissionRun {
             Banner(tone: .info, text: run.text, action: run.stopping ? nil : (title: "Stop", run: { run.stop() }), progress: .some(run.fraction))
                 .padding(.horizontal, 8).padding(.bottom, 8)
+        }
+    }
+
+    /// Where the filter looks.
+    private var scopes: some View {
+        HStack(spacing: 4) {
+            Text("Look in").font(.detail).foregroundStyle(DS.muted).padding(.trailing, 4)
+            scope("“\(pane.leaf)” only", subfolders: false)
+            scope("Subfolders too", subfolders: true)
+            Spacer(minLength: 0)
+        }
+        .padding(.horizontal, 16).padding(.bottom, 8)
+    }
+
+    private func scope(_ title: String, subfolders: Bool) -> some View {
+        let chosen = pane.searchesSubfolders == subfolders
+        return Button { pane.searchesSubfolders = subfolders } label: { Text(title).font(.plain).lineLimit(1).truncationMode(.middle) }
+            .buttonStyle(QuickLocationStyle(open: chosen))
+            .accessibilityAddTraits(chosen ? .isSelected : [])
+    }
+
+    @ViewBuilder
+    private var searchBanner: some View {
+        if let search = pane.search {
+            if search.isRunning {
+                Banner(tone: .info, text: search.progress, action: search.stopping ? nil : (title: "Stop", run: { pane.stopSearch() }),
+                       progress: .some(nil), symbol: "magnifyingglass")
+                    .padding(.horizontal, 8).padding(.bottom, 8)
+            } else if let gap = search.gap {
+                Banner(tone: .warning, text: gap, symbol: "exclamationmark", lines: 4)
+                    .padding(.horizontal, 8).padding(.bottom, 8)
+            }
         }
     }
 
@@ -150,6 +185,7 @@ struct PaneView: View {
     }
 
     private func closeFilter() {
+        pane.searchesSubfolders = false
         pane.filter = ""
         filtering = false
         filterFocused = false
@@ -196,7 +232,7 @@ struct PaneView: View {
                     if pane.loading {
                         ProgressView().controlSize(.small).frame(width: 24)
                     } else {
-                        navigation("arrow.clockwise", "Refresh (⌘R)", true, { pane.refresh() })
+                        navigation("arrow.clockwise", "Refresh (⌘R)", true, { pane.reload() })
                     }
                     navigation("magnifyingglass", "Filter folder (⌘F)", true, showFilter)
                 }
@@ -259,6 +295,12 @@ struct PaneView: View {
     private var emptyState: some View {
         if let error = pane.error, pane.entries.isEmpty {
             EmptyPane(title: "Can’t show this folder", message: error, symbol: "exclamationmark.triangle")
+        } else if let search = pane.search {
+            if pane.entries.isEmpty && !search.isRunning {
+                EmptyPane(title: "No matches",
+                          message: "\(search.gap == nil ? "Nothing" : "So far nothing") in “\(pane.leaf)” or the folders inside it matches “\(search.text)”.",
+                          symbol: "magnifyingglass")
+            }
         } else if pane.entries.isEmpty && !pane.loading {
             EmptyPane(title: pane.filter.isEmpty ? "This folder is empty" : "No matches",
                       message: pane.filter.isEmpty
@@ -299,12 +341,15 @@ struct PaneView: View {
             Button { pane.newFolderRequest += 1 } label: { Label("New Folder", systemImage: "folder.badge.plus") }
             Button { pane.newFileRequest += 1 } label: { Label("New File", systemImage: "doc.badge.plus") }
             favoriteButton(pane.path)
-            Button { pane.refresh() } label: { Label("Refresh", systemImage: "arrow.clockwise") }
+            Button { pane.reload() } label: { Label("Refresh", systemImage: "arrow.clockwise") }
             Toggle("Show Hidden Files", isOn: $showHidden)
         } else {
             if items.count == 1 {
                 Button { open(items[0]) } label: { Label("Open", systemImage: "arrow.up.forward.square") }
                 if pane.isLocal, !items[0].isDir { openWithMenu(items[0]) }
+                if pane.search != nil {
+                    Button { pane.reveal(items[0]) } label: { Label("Show in Its Folder", systemImage: "folder") }
+                }
             }
             if pane.isLocal || items.contains(where: { !$0.isDir }) {
                 Button { app.previews.open(items, in: pane) } label: {
@@ -437,7 +482,7 @@ struct PaneView: View {
     private var statusText: String {
         let sel = pane.selectedEntries.count
         let count = pane.entries.count
-        let items = count == 1 ? "1 item" : "\(count) items"
+        let items = pane.search?.count ?? (count == 1 ? "1 item" : "\(count) items")
         return sel > 0 ? "\(items) · \(sel) selected" : items
     }
 }
