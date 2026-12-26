@@ -503,6 +503,28 @@ struct ScreenTests {
         await eventually("Downloads") { pane.path == "/home/Downloads" }
     }
 
+    /// Real clicks on a Run box of the files inside a folder: each is one step, from the dash to on, off and back.
+    @Test func clickingTheDash() async throws {
+        @MainActor final class Box { var files = FilePermissions(besideFolders: 0o755) }
+        struct Host: View {
+            let box: Box
+            @State var files = FilePermissions(besideFolders: 0o755)
+            var body: some View {
+                PermissionTable(mode: .constant(files.mode), columnWidth: 60, files: $files).onChange(of: files) { box.files = files }
+                    .frame(width: 400, height: 200, alignment: .top)
+            }
+        }
+        let box = Box(), window = hostWindow(Host(box: box))
+        defer { window.close() }
+        try await Task.sleep(for: .milliseconds(150))
+        // The last column, 60 wide and 4 from the edge; the first row is below 28 of headings.
+        let owner = NSPoint(x: 400 - 4 - 30, y: 200 - 28 - 1 - DS.Height.control / 2)
+        for (mode, kept) in [(0o744, 0o011), (0o644, 0o011), (0o644, 0o111)] as [(UInt32, UInt32)] {
+            try await click(window, at: owner)
+            await eventually("one step") { box.files == FilePermissions(mode: mode, kept: kept) }
+        }
+    }
+
     @Test func compactBrowser() async throws {
         let t = TestApp(), w = WindowModel(app: t.app)
         await eventually("this Mac") { w.browser.local?.loading == false }
@@ -667,6 +689,7 @@ struct ScreenTests {
         try await Self.draw("uninstall", UninstallSheet(), t)
         try await Self.draw("uninstall-app-left", UninstallSheet(onlyAppLeft: true), t)
         try await Self.draw("permissions", PermissionsSheet(items: items, place: "shop") { _, _ in }, t)
+        try await Self.draw("permission-progress", Banner(tone: .info, text: "Changing permissions in “www”: 1200 of 3400, 2 failed", action: ("Stop", {}), progress: .some(0.35)).frame(width: 420).padding(), t)
         try await Self.draw("permissions-inside", PermissionsSheet(items: [file("/srv/www", dir: true)], place: "shop", commit: { _, _ in }, everything: true), t)
         let clash = TransferConflict(transferId: 1, name: "a.jpg", direction: .upload, sourceSize: 1, sourceModified: 1, targetSize: 2, targetModified: nil, count: 1, changedSinceOpened: false)
         try await Self.draw("conflict", ConflictSheet(prompt: ConflictPrompt(conflict: clash, host: "h") { _ in }), t)

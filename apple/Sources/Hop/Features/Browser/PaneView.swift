@@ -93,13 +93,7 @@ struct PaneView: View {
                     .frame(maxWidth: .infinity).frame(height: DS.Height.side, alignment: .bottom)
             }
             header
-            if !pane.isLocal, let lost = endpoint.lost {
-                LostBanner(lost: lost) { endpoint.reconnectNow() }
-                    .padding(.horizontal, 8).padding(.bottom, 8)
-            } else if let error = pane.error, !pane.entries.isEmpty {
-                Banner(tone: .danger, text: error, action: ("Dismiss", { pane.error = nil }))
-                    .padding(.horizontal, 8).padding(.bottom, 8)
-            }
+            banners
             table
                 .overlay {
                     if dropTargeted {
@@ -127,6 +121,21 @@ struct PaneView: View {
         .onChange(of: pane.deleteRequest) { requestDelete(pane.selectedEntries) }
         .onChange(of: pane.renameRequest) { if !pane.selectedEntries.isEmpty { renaming = pane.selectedEntries } }
         .onChange(of: pane.moveRequest) { if !pane.isLocal { moving = pane.selectedEntries } }
+    }
+
+    @ViewBuilder
+    private var banners: some View {
+        if !pane.isLocal, let lost = endpoint.lost {
+            LostBanner(lost: lost) { endpoint.reconnectNow() }
+                .padding(.horizontal, 8).padding(.bottom, 8)
+        } else if let error = pane.error, !pane.entries.isEmpty {
+            Banner(tone: .danger, text: error, action: ("Dismiss", { pane.error = nil }))
+                .padding(.horizontal, 8).padding(.bottom, 8)
+        }
+        if let run = pane.permissionRun {
+            Banner(tone: .info, text: run.text, action: run.stopping ? nil : (title: "Stop", run: { run.stop() }), progress: .some(run.fraction))
+                .padding(.horizontal, 8).padding(.bottom, 8)
+        }
     }
 
     private var placeName: String { pane.isLocal ? "this Mac" : pane.site.displayName }

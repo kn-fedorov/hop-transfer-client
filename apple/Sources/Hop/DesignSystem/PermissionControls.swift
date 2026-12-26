@@ -40,6 +40,8 @@ struct PermissionTable: View {
     var columnWidth: CGFloat?
     /// A checkbox was clicked.
     var clicked: () -> Void = {}
+    /// For files that keep some of these as they are: a dash in the box.
+    var files: Binding<FilePermissions>?
 
     private static let who = [("Owner", UInt32(6)), ("Group", UInt32(3)), ("Everyone", UInt32(0))]
     private static let what = [("Read", UInt32(4)), ("Write", UInt32(2)), ("Run", UInt32(1))]
@@ -52,10 +54,14 @@ struct PermissionTable: View {
                 Divide()
                 row(who) { what, value in
                     let bit = value << shift
-                    Toggle("\(who): \(what)", isOn: Binding(get: { mode & bit != 0 }, set: {
-                        mode = $0 ? mode | bit : mode & ~bit
-                        clicked()
-                    }))
+                    Group {
+                        if let files, PermissionNumber.run & bit != 0 { KeptToggle(title: "\(who): \(what)", bit: bit, files: files) } else {
+                            Toggle("\(who): \(what)", isOn: Binding(get: { mode & bit != 0 }, set: {
+                                mode = $0 ? mode | bit : mode & ~bit
+                                clicked()
+                            }))
+                        }
+                    }
                     .toggleStyle(.checkbox).labelsHidden()
                 }
                 .frame(height: rowHeight)
@@ -72,5 +78,24 @@ struct PermissionTable: View {
             }
         }
         .padding(.leading, 12).padding(.trailing, columnWidth == nil ? 12 : 4)
+    }
+}
+
+/// A checkbox with a third state: a dash, for "as each file has it".
+private struct KeptToggle: View {
+    let title: String
+    let bit: UInt32
+    @Binding var files: FilePermissions
+
+    var body: some View {
+        let now = files, kept = now.kept & bit != 0, on = now.mode & bit != 0
+        // Two sources that differ are what makes the dash. A click may set both, and is still one step.
+        let set = { (_: Bool) in
+            var next = now
+            next.cycle(bit)
+            files = next
+        }
+        Toggle(title, sources: [Binding(get: { kept || on }, set: set), Binding(get: { !kept && on }, set: set)], isOn: \.self)
+            .accessibilityHint(kept ? "Stays as each file has it" : "")
     }
 }

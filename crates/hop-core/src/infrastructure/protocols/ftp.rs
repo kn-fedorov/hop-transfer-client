@@ -185,6 +185,8 @@ impl FtpFs {
         stream.transfer_type(FileType::Binary).await.map_err(|e| ftp_err("Login failed", e))?;
         // Ask for UTF-8 file names; harmless if unsupported.
         let _ = stream.opts("UTF8", Some("ON")).await;
+        // And for permissions in listings, which many leave out until asked.
+        let _ = stream.opts("MLST", Some("type;size;modify;UNIX.mode;")).await;
 
         let home = if site.remote_path.is_empty() {
             stream.pwd().await.unwrap_or_else(|_| "/".into())
@@ -208,9 +210,9 @@ impl FtpFs {
         let lines = s.lines(ctx, format!("LIST {dir}")).await?;
         Ok(lines
             .iter()
-            .filter_map(|l| ListFile::from_str(l).ok())
-            .filter(|f| f.name() != "." && f.name() != "..")
-            .filter_map(|f| entry_from_list(dir, &f))
+            .filter_map(|l| Some((ListFile::from_str(l).ok()?, mode_from_letters(l))))
+            .filter(|(f, _)| f.name() != "." && f.name() != "..")
+            .filter_map(|(f, mode)| Some(FileEntry { permissions: mode, ..entry_from_list(dir, &f)? }))
             .collect())
     }
 
@@ -237,6 +239,26 @@ fn entry_from_list(dir: &str, f: &ListFile) -> Option<FileEntry> {
     })
 }
 
+/// The permissions at the start of a line like "-rwxr-xr-x 1 web web 5 Dec 20 09:40 run.sh".
+fn mode_from_letters(line: &str) -> Option<u32> {
+    let letters = line.as_bytes().get(1..10)?;
+    let mut mode = 0;
+    for (i, &c) in letters.iter().enumerate() {
+        let (bit, special) = (0o400 >> i, 0o4000 >> (i / 3));
+        mode |= match (c, i % 3) {
+            (b'-', _) => 0,
+            (b'r', 0) | (b'w', 1) | (b'x', 2) => bit,
+            // Setuid, setgid and sticky share the box with x; small means that x is set too.
+            (b's', 2) if i < 8 => bit | special,
+            (b'S', 2) if i < 8 => special,
+            (b't', 2) if i == 8 => bit | special,
+            (b'T', 2) if i == 8 => special,
+            _ => return None,
+        };
+    }
+    Some(mode)
+}
+
 /// One MLSD line (RFC 3659): facts, a space, then the name just as it is, which
 /// may itself hold `;`, `=` or spaces: `type=file;size=5;modify=20261220094000; a;b.txt`.
 fn entry_from_mlsd(dir: &str, line: &str) -> Option<FileEntry> {
@@ -257,6 +279,8 @@ fn entry_from_mlsd(dir: &str, line: &str) -> Option<FileEntry> {
             },
             "size" => e.size = value.parse().unwrap_or(0),
             "modify" => e.modified = mlsd_time(value),
+            // "0644", and from some servers "0o644".
+            "unix.mode" => e.permissions = u32::from_str_radix(value_lower.trim_start_matches("0o"), 8).ok().map(|m| m & 0o7777),
             _ => {}
         }
     }
@@ -567,11 +591,24 @@ mod tests {
     fn reads_mlsd_lines() {
         let e = entry_from_mlsd("/d", "Type=file;Size=5;Modify=20261224035251.123;UNIX.mode=0644; a;size=9 b=c.txt\r").unwrap();
         assert_eq!((e.path.as_str(), e.size, e.modified, e.is_dir), ("/d/a;size=9 b=c.txt", 5, Some(1_798_084_371), false));
+        assert_eq!(e.permissions, Some(0o644));
+        for (fact, mode) in [("UNIX.mode=0o755;", Some(0o755)), ("unix.mode=100600;", Some(0o600)), ("unix.mode=rw;", None), ("", None)] {
+            assert_eq!(entry_from_mlsd("/", &format!("type=file;{fact} a")).unwrap().permissions, mode, "{fact}");
+        }
         assert!(entry_from_mlsd("/", "type=dir;sizd=4096; sub").unwrap().is_dir);
         assert!(entry_from_mlsd("/", "type=OS.unix=slink:/etc; link").unwrap().is_symlink);
         assert_eq!(entry_from_mlsd("/", "type=file;  two spaces").unwrap().name, " two spaces");
         for none in ["type=cdir; /d", "type=pdir; ..", "type=file; ..", "type=file; a/b", "type=file;", ""] {
             assert!(entry_from_mlsd("/", none).is_none(), "{none:?}");
+        }
+    }
+
+    #[test]
+    fn reads_permission_letters() {
+        for (line, mode) in [("-rwxr-xr-x 1 web web 5 Dec 20 09:40 run.sh", Some(0o755)), ("drwxrws--T+ 2 a b 0 Dec 20 09:40 d", Some(0o3770)),
+                             ("-rwSr--r-t 1 a b 0 Dec 20 09:40 x", Some(0o5645)), ("---------- 1 a b 0 Dec 20 09:40 x", Some(0)),
+                             ("12-20-26  09:40AM  <DIR>  windows", None), ("-rwxr-x", None), ("-é", None), ("", None)] {
+            assert_eq!(mode_from_letters(line), mode, "{line}");
         }
     }
 

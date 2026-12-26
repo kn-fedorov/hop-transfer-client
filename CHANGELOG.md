@@ -19,6 +19,9 @@ with the same number. New entries go under Unreleased.
 - Uploading over a file on S3, also by saving one you opened, keeps who can open it. If Hop can't
   keep that, it asks first
 - Permissions of a folder can be applied to everything inside, with files set apart from folders
+  and left as runnable as they are. It shows how far it is and can be stopped
+- Permissions of files on FTP servers are shown, if the server tells them, and copies made there and
+  files saved there keep them
 - New File, next to New Folder, on this Mac and on servers. It never replaces a file
 - Space opens and closes Quick Look, on this Mac and on servers, and it follows the selection. Hop asks
   before it downloads 20 MB or more for it

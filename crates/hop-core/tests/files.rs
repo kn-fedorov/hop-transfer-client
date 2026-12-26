@@ -7,7 +7,7 @@ use std::sync::Arc;
 use hop_core::application::file_commands::FileCommands;
 use hop_core::application::file_queries::FileQueries;
 use hop_core::domain::error::HopError;
-use hop_core::application::permissions::PermissionReport;
+use hop_core::application::permissions::{PermissionProgress, PermissionReport, PermissionWatcher, PermissionsInside};
 use hop_core::domain::file::{FileEntry, FileSystem};
 use hop_core::domain::sync::*;
 use hop_core::infrastructure::local_disk::Disk;
@@ -95,6 +95,69 @@ async fn a_folder_that_cannot_be_read_is_not_an_empty_one() {
     assert_eq!(plan.items.len(), 1);
 }
 
+/// Files exactly as given, Run too.
+fn all(folders: u32, files: u32) -> PermissionsInside {
+    PermissionsInside { folders, files, kept_in_files: 0 }
+}
+
+/// Stops once so many items are changed.
+struct Until(u64);
+impl PermissionWatcher for Until {
+    fn goes_on(&self, p: PermissionProgress) -> bool {
+        assert!(p.done + p.failed <= p.found, "{p:?}");
+        p.done < self.0
+    }
+}
+
+/// Stops while Hop is still looking for what there is.
+struct WhileLooking(u64);
+impl PermissionWatcher for WhileLooking {
+    fn goes_on(&self, p: PermissionProgress) -> bool {
+        assert!(!p.found_all, "goes no further");
+        p.found < self.0
+    }
+}
+
+#[tokio::test]
+async fn files_keep_their_run_setting() {
+    let server = Server::new();
+    server.folder("/site");
+    for (f, mode) in [("/site/run.sh", Some(0o755)), ("/site/plain", Some(0o664)), ("/site/mine", Some(0o4700)), ("/site/unknown", None)] {
+        server.file(f, "x");
+        server.files.lock().unwrap().get_mut(f).unwrap().mode = mode;
+    }
+    let mode = |p: &str| server.node(p).mode;
+    let (c, _) = open(&server);
+    let site = FileEntry { is_dir: true, ..FileEntry::new("/", "site") };
+    let r = c.set_permissions_inside(&site, PermissionsInside { kept_in_files: 0o111, ..all(0o750, 0o640) }, &Until(u64::MAX)).await.unwrap();
+    assert_eq!((mode("/site/run.sh"), mode("/site/plain"), mode("/site/mine")), (Some(0o751), Some(0o640), Some(0o4740)));
+    assert_eq!((r.done, r.failed, mode("/site/unknown"), mode("/site")), (4, 1, None, Some(0o750)));
+    assert!(r.reason.unwrap().contains("/site/unknown"));
+    // One of the three chosen, the others left.
+    c.set_permissions_inside(&site, PermissionsInside { kept_in_files: 0o011, ..all(0o750, 0o740) }, &Until(u64::MAX)).await.unwrap();
+    assert_eq!((mode("/site/run.sh"), mode("/site/plain")), (Some(0o751), Some(0o740)));
+}
+
+#[tokio::test]
+async fn stopping_permissions_halfway() {
+    let server = Server::new();
+    server.folder("/site");
+    server.folder("/site/sub");
+    for n in 0..100 {
+        server.file(&format!("/site/sub/{n}"), "x");
+    }
+    let changed = || server.files.lock().unwrap().iter().filter(|(p, n)| p.starts_with("/site") && matches!(n.mode, Some(0o600 | 0o700))).count() as u64;
+    let (c, _) = open(&server);
+    let site = FileEntry { is_dir: true, ..FileEntry::new("/", "site") };
+    let r = c.set_permissions_inside(&site, all(0o700, 0o600), &WhileLooking(2)).await.unwrap();
+    assert_eq!((r.stopped, r.done, r.total, changed()), (true, 0, None, 0));
+    let r = c.set_permissions_inside(&site, all(0o700, 0o600), &Until(40)).await.unwrap();
+    assert!(r.stopped && (40..100).contains(&r.done), "{r:?}");
+    assert_eq!((r.failed, r.total, changed()), (0, Some(102), r.done), "says what was really changed");
+    let r = c.set_permissions_inside(&site, all(0o700, 0o600), &Until(102)).await.unwrap();
+    assert_eq!((r.stopped, r.done, changed()), (false, 102, 102));
+}
+
 #[tokio::test]
 async fn permissions_for_everything_inside() {
     let server = Server::new();
@@ -108,21 +171,21 @@ async fn permissions_for_everything_inside() {
     server.files.lock().unwrap().get_mut("/site/run.sh").unwrap().mode = Some(0o4755);
     let (c, _) = open(&server);
     let site = FileEntry { is_dir: true, permissions: Some(0o2755), ..FileEntry::new("/", "site") };
-    let r = c.set_permissions_inside(&site, 0o750, 0o640).await.unwrap();
-    assert_eq!(r, PermissionReport { done: 6, ..Default::default() });
+    let r = c.set_permissions_inside(&site, all(0o750, 0o640), &Until(u64::MAX)).await.unwrap();
+    assert_eq!(r, PermissionReport { done: 6, total: Some(6), ..Default::default() });
     assert_eq!((mode("/site"), mode("/site/sub"), mode("/site/sub/deep")), (Some(0o2750), Some(0o750), Some(0o750)));
     assert_eq!((mode("/site/a"), mode("/site/run.sh"), mode("/site/sub/deep/b")), (Some(0o640), Some(0o4640), Some(0o640)));
     assert_eq!(mode("/site2/c"), Some(0o644), "a neighbour");
 
     // What fails is counted, and the rest is still changed.
     server.attr_errors.lock().unwrap().extend([("/site/a".to_string(), HopError::remote("not yours")), ("/site/sub/deep".into(), HopError::remote("not yours either"))]);
-    let r = c.set_permissions_inside(&site, 0o700, 0o600).await.unwrap();
+    let r = c.set_permissions_inside(&site, all(0o700, 0o600), &Until(u64::MAX)).await.unwrap();
     assert_eq!((r.done, r.failed, r.reason.as_deref()), (4, 2, Some("not yours")));
     assert_eq!((mode("/site/a"), mode("/site/sub/deep/b"), mode("/site")), (Some(0o640), Some(0o600), Some(0o2700)));
 
     // A lost connection ends it, and says how far it got.
     server.attr_errors.lock().unwrap().insert("/site/sub".into(), HopError::connection("gone"));
-    let e = c.set_permissions_inside(&site, 0o755, 0o644).await.unwrap_err();
+    let e = c.set_permissions_inside(&site, all(0o755, 0o644), &Until(u64::MAX)).await.unwrap_err();
     assert!(e.is_connection_lost() && e.to_string().contains("Only 4 of 6 items were changed"), "{e}");
 }
 
@@ -148,19 +211,19 @@ async fn permissions_inside_on_this_computer() {
     let fs: Arc<dyn FileSystem> = Arc::new(hop_core::infrastructure::protocols::local::LocalFs::new(None));
     let c = FileCommands { fs, disk: Arc::new(Disk) };
     let folder = FileEntry { is_dir: true, ..FileEntry::new(&text(dir.path()), "root") };
-    let r = c.set_permissions_inside(&folder, 0o755, 0o600).await.unwrap();
-    assert_eq!(r, PermissionReport { done: 4, links: 3, ..Default::default() });
+    let r = c.set_permissions_inside(&folder, all(0o755, 0o600), &Until(u64::MAX)).await.unwrap();
+    assert_eq!(r, PermissionReport { done: 4, links: 3, total: Some(4), ..Default::default() });
     assert_eq!((mode(&root.join("sub/closed")), mode(&root.join("sub/closed/f"))), (0o755, 0o600));
     assert_eq!((mode(&outside), mode(&outside.join("f"))), (0o705, 0o604));
 
-    let r = c.set_permissions_inside(&folder, 0o400, 0o400).await.unwrap();
+    let r = c.set_permissions_inside(&folder, all(0o400, 0o400), &Until(u64::MAX)).await.unwrap();
     assert_eq!((r.done, r.failed), (4, 0));
     assert_eq!(mode(&root), 0o400);
     // Read but not entered: it looks empty, which must not pass for done.
     let folder = FileEntry { permissions: Some(0o400), ..folder };
-    let r = c.set_permissions_inside(&folder, 0o400, 0o644).await.unwrap();
+    let r = c.set_permissions_inside(&folder, all(0o400, 0o644), &Until(u64::MAX)).await.unwrap();
     assert_eq!((r.done, r.failed), (0, 1), "{r:?}");
-    let r = c.set_permissions_inside(&folder, 0o755, 0o644).await.unwrap();
+    let r = c.set_permissions_inside(&folder, all(0o755, 0o644), &Until(u64::MAX)).await.unwrap();
     assert_eq!((r.done, r.failed, mode(&root.join("sub/closed/f"))), (4, 0, 0o644));
 }
 

@@ -46,9 +46,11 @@
   selection (kind, where, size, date, tags and permissions, which you can change with
   checkboxes or as a number such as 644)
 - Permissions… in the right-click menu can also change everything inside a folder, on this Mac and
-  over SFTP and FTP. Folders and files each get their own, so files don't become runnable. Links are
-  left alone, if the server says that they are links. Hop goes on after a failure and says how many
-  items it couldn't change
+  over SFTP and FTP. Folders and files each get their own, and who can run a file stays as it is
+  unless you change Run for files. An FTP server that doesn't tell permissions leaves Hop nothing to
+  keep, so those files are counted as failed until you choose Run. Links are left alone, if the server says that they are links. Hop
+  shows how far it is, and Stop ends it and says how many items were changed. It goes on after a
+  failure and says how many items it couldn't change
 - Quick locations above a pane that shows this Mac: your user folder, Downloads and Desktop
 - Transfers: upload and download files or whole folders, by drag and drop or the
   toolbar; several run at once (each on its own connection or more), with progress,

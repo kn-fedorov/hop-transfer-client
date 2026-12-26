@@ -668,18 +668,27 @@ fn s3_uploads_can_be_opened_by_the_same_people() {
     rt.block_on(fs.close());
 }
 
+struct GoOn;
+impl hop_core::application::permissions::PermissionWatcher for GoOn {
+    fn goes_on(&self, _: hop_core::application::permissions::PermissionProgress) -> bool {
+        true
+    }
+}
+
 /// Permissions for a folder and all in it. Links and what they lead to stay as they are.
 #[test]
 #[ignore = "needs the test servers: scripts/test.sh servers"]
 fn sets_permissions_inside_folders() {
     use std::os::unix::fs::{symlink, PermissionsExt};
+    // Who can run a file stays as it is.
+    let to = hop_core::application::permissions::PermissionsInside { folders: 0o711, files: 0o640, kept_in_files: 0o111 };
     let rt = tokio::runtime::Runtime::new().unwrap();
     for s in sites() {
         let (kind, d) = (s.protocol, Hop::new());
         let fs = rt.block_on(d.open(&s, PASSWORD)).unwrap();
         let c = hop_core::application::file_commands::FileCommands { fs: fs.clone(), disk: Arc::new(hop_core::infrastructure::local_disk::Disk) };
         if !fs.supports_attrs() {
-            let e = rt.block_on(c.set_permissions_inside(&FileEntry { is_dir: true, ..FileEntry::new(&fs.home(), "x") }, 0o755, 0o644)).unwrap_err();
+            let e = rt.block_on(c.set_permissions_inside(&FileEntry { is_dir: true, ..FileEntry::new(&fs.home(), "x") }, to, &GoOn)).unwrap_err();
             assert!(e.to_string().contains("no permissions"), "{kind:?}: {e}");
             continue;
         }
@@ -689,6 +698,7 @@ fn sets_permissions_inside_folders() {
         for f in ["a", "sub dir/ünï b"] {
             std::fs::write(root.join(f), "x").unwrap();
         }
+        std::fs::set_permissions(root.join("a"), std::fs::Permissions::from_mode(0o755)).unwrap();
         // The FTP server doesn't tell links from folders.
         let links = kind == TransferProtocol::Sftp;
         std::fs::write(home.join("outside"), "x").unwrap();
@@ -697,10 +707,10 @@ fn sets_permissions_inside_folders() {
             symlink("../outside", root.join("link")).unwrap();
         }
         let entry = rt.block_on(fs.list(&fs.home())).unwrap().into_iter().find(|e| e.name == "modes").unwrap();
-        let r = rt.block_on(c.set_permissions_inside(&entry, 0o711, 0o640)).unwrap();
+        let r = rt.block_on(c.set_permissions_inside(&entry, to, &GoOn)).unwrap();
         assert_eq!((r.done, r.failed, r.links), (4, 0, links as u64), "{kind:?}");
         let mode = |p: &str| std::fs::metadata(home.join(p)).unwrap().permissions().mode() & 0o777;
-        assert_eq!((mode("modes"), mode("modes/sub dir"), mode("modes/a"), mode("modes/sub dir/ünï b"), mode("outside")), (0o711, 0o711, 0o640, 0o640, 0o604), "{kind:?}");
+        assert_eq!((mode("modes"), mode("modes/sub dir"), mode("modes/a"), mode("modes/sub dir/ünï b"), mode("outside")), (0o711, 0o711, 0o751, 0o640, 0o604), "{kind:?}");
         std::fs::remove_dir_all(&root).unwrap();
         std::fs::remove_file(home.join("outside")).unwrap();
         rt.block_on(fs.close());
