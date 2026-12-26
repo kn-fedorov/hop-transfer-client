@@ -6,7 +6,7 @@ members = ["crates/hop-core", "crates/hop-cli", "crates/uniffi-bindgen"]
 version = "0.2.0"
 edition = "2021"
 license = "MIT"
-repository = "https://github.com/kn-fedorov/hop-transfer-client"
+repository = "https://github.com/coralroad/hop"
 
 [workspace.dependencies]
 hop-core = { path = "crates/hop-core" }

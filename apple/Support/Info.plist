@@ -50,7 +50,7 @@
             <key>UTTypeConformsTo</key><array><string>public.data</string></array>
         </dict>
     </array>
-    <key>HopSourceURL</key><string>https://github.com/kn-fedorov/hop-transfer-client</string>
+    <key>HopSourceURL</key><string>https://github.com/coralroad/hop</string>
     <key>NSHighResolutionCapable</key><true/>
     <key>NSHumanReadableCopyright</key><string>Hop</string>
 </dict>

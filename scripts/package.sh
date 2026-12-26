@@ -46,7 +46,7 @@ $NOTES
 | App, as shown in Hop > About Hop | \`$APP_SUM\` |
 
 For Macs with Apple silicon, macOS 14.4 or later. Hop isn't notarized by Apple yet, so
-[the first launch takes an extra step](https://github.com/kn-fedorov/hop-transfer-client#download).
+[the first launch takes an extra step](https://github.com/coralroad/hop#download).
 EOF
 
 echo "==> Done: $DIST/$ZIP"
