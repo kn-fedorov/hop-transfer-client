@@ -141,6 +141,10 @@ impl FileSystem for LocalFs {
         Self::entry(Path::new(path)).map_err(|e| io_err(&format!("Cannot read {path}"), e))
     }
 
+    async fn create_file(&self, path: &str) -> Result<()> {
+        tokio::fs::File::create_new(path).await.map(drop).map_err(|e| io_err(&format!("Cannot create {path}"), e))
+    }
+
     async fn mkdir(&self, path: &str) -> Result<()> {
         tokio::fs::create_dir(path).await.map_err(|e| io_err(&format!("Cannot create {path}"), e))
     }

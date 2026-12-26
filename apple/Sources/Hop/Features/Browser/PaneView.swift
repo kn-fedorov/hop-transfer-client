@@ -17,6 +17,7 @@ struct PaneView: View {
     @State private var renaming: [FileEntry] = []
     @State private var moving: [FileEntry] = []
     @State private var newFolder = false
+    @State private var newFile = false
     @State private var confirmDelete: [FileEntry] = []
     @State private var dropTargeted = false
     @State private var permissions: [FileEntry] = []
@@ -33,6 +34,54 @@ struct PaneView: View {
     }
 
     var body: some View {
+        commands
+            .sheet(isPresented: Binding(get: { !moving.isEmpty }, set: { if !$0 { moving = [] } })) {
+                MoveSheet(pane: pane, items: moving, folder: pane.path) { folder in
+                    let items = moving
+                    Task { await pane.move(items, into: folder) }
+                }
+            }
+            .sheet(isPresented: $newFolder) {
+                NameSheet(title: "New folder", message: "In “\(pane.leaf)” on \(placeName).", symbol: "folder.badge.plus",
+                          initial: "untitled folder", action: "Create") { name in
+                    Task { await pane.createFolder(named: name) }
+                }
+            }
+            .sheet(isPresented: $newFile) {
+                NameSheet(title: "New file", message: "In “\(pane.leaf)” on \(placeName).", symbol: "doc.badge.plus",
+                          initial: "untitled.txt", action: "Create") { name in
+                    Task { await pane.createFile(named: name) }
+                }
+            }
+            .sheet(isPresented: Binding(get: { renaming.count == 1 }, set: { if !$0 { renaming = [] } })) {
+                if let item = renaming.first {
+                    NameSheet(title: "Rename “\(item.name)”", message: "", symbol: "pencil", initial: item.name,
+                              action: "Rename") { name in
+                        Task { await pane.rename(item, to: name) }
+                    }
+                }
+            }
+            .sheet(isPresented: Binding(get: { renaming.count > 1 }, set: { if !$0 { renaming = [] } })) {
+                BatchRenameSheet(items: renaming, existing: Set(pane.entries.map(\.name))) { changes in
+                    Task { await pane.renameMany(changes) }
+                }
+            }
+            .sheet(isPresented: Binding(get: { !permissions.isEmpty }, set: { if !$0 { permissions = [] } })) {
+                PermissionsSheet(items: permissions, place: placeName) { mode, files in
+                    let items = permissions
+                    Task { await pane.setPermissions(items, mode: mode, filesInside: files) }
+                }
+            }
+            .sheet(isPresented: Binding(get: { !confirmDelete.isEmpty }, set: { if !$0 { confirmDelete = [] } })) {
+                DeleteSheet(items: confirmDelete, place: pane.site.displayName) {
+                    let items = confirmDelete
+                    Task { await pane.delete(items) }
+                }
+            }
+    }
+
+    /// The pane, and what it does when a menu command asks for it.
+    private var commands: some View {
         VStack(spacing: 0) {
             // A server pane leaves the room empty, so the paths and headings of both stay level.
             if browser.showsThisMac {
@@ -63,6 +112,7 @@ struct PaneView: View {
         .onChange(of: showHidden, initial: true) { if pane.showHidden != showHidden { pane.showHidden = showHidden } }
         .onChange(of: pane.pathEditRequest) { pathText = pane.path; editingPath = true }
         .onChange(of: pane.newFolderRequest) { newFolder = true }
+        .onChange(of: pane.newFileRequest) { newFile = true }
         .onChange(of: pane.filterFocusRequest) { showFilter() }
         .onChange(of: filterFocused) { _, focused in
             if !focused && pane.filter.isEmpty { filtering = false }
@@ -70,43 +120,6 @@ struct PaneView: View {
         .onChange(of: pane.deleteRequest) { requestDelete(pane.selectedEntries) }
         .onChange(of: pane.renameRequest) { if !pane.selectedEntries.isEmpty { renaming = pane.selectedEntries } }
         .onChange(of: pane.moveRequest) { if !pane.isLocal { moving = pane.selectedEntries } }
-        .sheet(isPresented: Binding(get: { !moving.isEmpty }, set: { if !$0 { moving = [] } })) {
-            MoveSheet(pane: pane, items: moving, folder: pane.path) { folder in
-                let items = moving
-                Task { await pane.move(items, into: folder) }
-            }
-        }
-        .sheet(isPresented: $newFolder) {
-            NameSheet(title: "New folder", message: "In “\(pane.leaf)” on \(placeName).", symbol: "folder.badge.plus",
-                      initial: "untitled folder", action: "Create") { name in
-                Task { await pane.createFolder(named: name) }
-            }
-        }
-        .sheet(isPresented: Binding(get: { renaming.count == 1 }, set: { if !$0 { renaming = [] } })) {
-            if let item = renaming.first {
-                NameSheet(title: "Rename “\(item.name)”", message: "", symbol: "pencil", initial: item.name,
-                          action: "Rename") { name in
-                    Task { await pane.rename(item, to: name) }
-                }
-            }
-        }
-        .sheet(isPresented: Binding(get: { renaming.count > 1 }, set: { if !$0 { renaming = [] } })) {
-            BatchRenameSheet(items: renaming, existing: Set(pane.entries.map(\.name))) { changes in
-                Task { await pane.renameMany(changes) }
-            }
-        }
-        .sheet(isPresented: Binding(get: { !permissions.isEmpty }, set: { if !$0 { permissions = [] } })) {
-            PermissionsSheet(items: permissions, place: placeName) { mode, files in
-                let items = permissions
-                Task { await pane.setPermissions(items, mode: mode, filesInside: files) }
-            }
-        }
-        .sheet(isPresented: Binding(get: { !confirmDelete.isEmpty }, set: { if !$0 { confirmDelete = [] } })) {
-            DeleteSheet(items: confirmDelete, place: pane.site.displayName) {
-                let items = confirmDelete
-                Task { await pane.delete(items) }
-            }
-        }
     }
 
     private var placeName: String { pane.isLocal ? "this Mac" : pane.site.displayName }
@@ -266,6 +279,7 @@ struct PaneView: View {
     private func menu(for items: [FileEntry]) -> some View {
         if items.isEmpty {
             Button { pane.newFolderRequest += 1 } label: { Label("New Folder", systemImage: "folder.badge.plus") }
+            Button { pane.newFileRequest += 1 } label: { Label("New File", systemImage: "doc.badge.plus") }
             Button { pane.refresh() } label: { Label("Refresh", systemImage: "arrow.clockwise") }
             Toggle("Show Hidden Files", isOn: $showHidden)
         } else {
@@ -328,6 +342,7 @@ struct PaneView: View {
                 Label("Duplicate", systemImage: "plus.square.on.square")
             }
             Button { pane.newFolderRequest += 1 } label: { Label("New Folder", systemImage: "folder.badge.plus") }
+            Button { pane.newFileRequest += 1 } label: { Label("New File", systemImage: "doc.badge.plus") }
             Divider()
             Button(role: .destructive) { requestDelete(items) } label: {
                 Label(pane.isLocal ? "Move to Trash" : "Delete from \(pane.site.displayName)…", systemImage: "trash")

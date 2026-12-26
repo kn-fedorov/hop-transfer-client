@@ -25,6 +25,8 @@ final class PaneModel {
     var pathEditRequest = 0
     /// Bumped by the New Folder command.
     var newFolderRequest = 0
+    /// Bumped by the New File command.
+    var newFileRequest = 0
     /// Bumped by the Search button; the pane focuses its filter field.
     var filterFocusRequest = 0
     /// Bumped by Rename; the pane opens the rename sheet for its selection.
@@ -191,10 +193,19 @@ final class PaneModel {
     // MARK: File operations
 
     func createFolder(named name: String) async {
+        await create { try await $0.createFolder(parent: $1, name: name) }
+    }
+
+    /// An empty file. It never replaces one.
+    func createFile(named name: String) async {
+        await create { try await $0.createFile(parent: $1, name: name) }
+    }
+
+    private func create(_ make: (ConnectionProtocol, String) async throws -> String) async {
         pendingChanges += 1
         defer { pendingChanges -= 1 }
         do {
-            let created = try await connection.createFolder(parent: path, name: name)
+            let created = try await make(connection, path)
             refresh()
             selection = [created]
         } catch {

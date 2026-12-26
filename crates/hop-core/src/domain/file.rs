@@ -125,6 +125,8 @@ pub trait FileSystem: Send + Sync {
     async fn list(&self, path: &str) -> Result<Vec<FileEntry>>;
     async fn stat(&self, path: &str) -> Result<FileEntry>;
     async fn mkdir(&self, path: &str) -> Result<()>;
+    /// Makes an empty file. Leaves what is there alone, even if it came up a moment ago.
+    async fn create_file(&self, path: &str) -> Result<()>;
     async fn remove_file(&self, path: &str) -> Result<()>;
     async fn remove_dir(&self, path: &str) -> Result<()>;
     async fn rename(&self, from: &str, to: &str) -> Result<()>;

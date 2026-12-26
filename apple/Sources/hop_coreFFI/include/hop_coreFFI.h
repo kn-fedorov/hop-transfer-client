@@ -456,6 +456,11 @@ void uniffi_hop_core_fn_free_connection(uint64_t handle, RustCallStatus *_Nonnul
 uint64_t uniffi_hop_core_fn_method_connection_close(uint64_t ptr
 );
 #endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_HOP_CORE_FN_METHOD_CONNECTION_CREATE_FILE
+#define UNIFFI_FFIDEF_UNIFFI_HOP_CORE_FN_METHOD_CONNECTION_CREATE_FILE
+uint64_t uniffi_hop_core_fn_method_connection_create_file(uint64_t ptr, RustBuffer parent, RustBuffer name
+);
+#endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_HOP_CORE_FN_METHOD_CONNECTION_CREATE_FOLDER
 #define UNIFFI_FFIDEF_UNIFFI_HOP_CORE_FN_METHOD_CONNECTION_CREATE_FOLDER
 uint64_t uniffi_hop_core_fn_method_connection_create_folder(uint64_t ptr, RustBuffer parent, RustBuffer name
@@ -1281,6 +1286,12 @@ uint16_t uniffi_hop_core_checksum_method_transferobserver_on_access_lost(void
 #ifndef UNIFFI_FFIDEF_UNIFFI_HOP_CORE_CHECKSUM_METHOD_CONNECTION_CLOSE
 #define UNIFFI_FFIDEF_UNIFFI_HOP_CORE_CHECKSUM_METHOD_CONNECTION_CLOSE
 uint16_t uniffi_hop_core_checksum_method_connection_close(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_HOP_CORE_CHECKSUM_METHOD_CONNECTION_CREATE_FILE
+#define UNIFFI_FFIDEF_UNIFFI_HOP_CORE_CHECKSUM_METHOD_CONNECTION_CREATE_FILE
+uint16_t uniffi_hop_core_checksum_method_connection_create_file(void
     
 );
 #endif

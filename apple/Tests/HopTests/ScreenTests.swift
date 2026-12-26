@@ -639,6 +639,7 @@ struct ScreenTests {
     @Test func alerts() async throws {
         let t = Self.filled(), items = [file("/home/a 1.jpg"), file("/home/a 2.jpg")]
         try await Self.draw("name", NameSheet(title: "New folder", message: "In /home", symbol: "folder", initial: "untitled", action: "Create") { _ in }, t)
+        try await Self.draw("new-file", NameSheet(title: "New file", message: "In “www” on shop.", symbol: "doc.badge.plus", initial: "untitled.txt", action: "Create") { _ in }, t)
         try await Self.draw("rename", NameSheet(title: "Rename “Annual report.pdf”", message: "", symbol: "pencil",
                                                initial: "Annual report.pdf", action: "Rename") { _ in }, t)
         try await Self.draw("delete", DeleteSheet(items: items, place: "shop") {}, t)

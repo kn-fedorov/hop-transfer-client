@@ -161,6 +161,14 @@ impl FileSystem for MemoryFs {
     async fn stat(&self, p: &str) -> Result<FileEntry> {
         self.0.files.lock().unwrap().get(p).map(|n| entry(p, n)).ok_or_else(|| HopError::remote(format!("{p}: no such file")))
     }
+    async fn create_file(&self, p: &str) -> Result<()> {
+        let mut files = self.0.files.lock().unwrap();
+        if files.contains_key(p) || !files.contains_key(&path::parent(p)) {
+            return Err(HopError::remote(format!("{p}: can't create")));
+        }
+        files.insert(p.into(), Node { data: Some(vec![]), ..Default::default() });
+        Ok(())
+    }
     async fn mkdir(&self, p: &str) -> Result<()> {
         let mut files = self.0.files.lock().unwrap();
         if files.contains_key(p) || !files.contains_key(&path::parent(p)) {

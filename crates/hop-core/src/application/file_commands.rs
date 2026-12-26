@@ -25,6 +25,19 @@ impl FileCommands {
         Ok(p)
     }
 
+    /// Makes an empty file, never in the place of something else. Returns its path.
+    pub async fn create_file(&self, parent: &str, name: &str) -> Result<String> {
+        path::validate_name(name)?;
+        let p = path::join(parent, name);
+        // Servers refuse too, but not all of them say why.
+        match self.fs.stat(&p).await {
+            Ok(_) => return Err(path::taken(&p)),
+            Err(e) if e.may_pass() => return Err(e),
+            Err(_) => self.fs.create_file(&p).await?,
+        }
+        Ok(p)
+    }
+
     pub async fn rename(&self, entry: &FileEntry, new_name: &str) -> Result<()> {
         path::validate_name(new_name)?;
         let to = path::join(&path::parent(&entry.path), new_name);

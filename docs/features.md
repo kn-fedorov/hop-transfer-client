@@ -31,7 +31,8 @@
   - Hop's own files and copies of opened files are readable only by you
   - plain FTP is allowed but flagged as unencrypted in the UI
 - Tabs, each with two panes (this Mac on the left, the server on the right):
-  browse, sort, filter, show hidden files, new folder, rename, batch rename
+  browse, sort, filter, show hidden files, new folder, new file, rename,
+  batch rename. A new file is empty, and never replaces one that is there
 - Duplicate files and folders, on this Mac and on servers. Folders and files from 16 MB show in the
   transfer list, where they can be stopped
   - A folder's copy is called "site 2 (unfinished)" until all of it is there, and is deleted if it

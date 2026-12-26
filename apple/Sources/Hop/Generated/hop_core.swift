@@ -601,6 +601,11 @@ public protocol ConnectionProtocol: AnyObject, Sendable {
     func close() async 
     
     /**
+     * Makes an empty file, never in the place of something else. Returns its path.
+     */
+    func createFile(parent: String, name: String) async throws  -> String
+    
+    /**
      * Returns the new folder's path.
      */
     func createFolder(parent: String, name: String) async throws  -> String
@@ -736,6 +741,26 @@ open func close()async   {
             liftFunc: { $0 },
             errorHandler: nil
             
+        )
+}
+    
+    /**
+     * Makes an empty file, never in the place of something else. Returns its path.
+     */
+open func createFile(parent: String, name: String)async throws  -> String  {
+    return
+        try  await uniffiRustCallAsync(
+            rustFutureFunc: {
+                uniffi_hop_core_fn_method_connection_create_file(
+                    self.uniffiCloneHandle(),
+                    FfiConverterString.lower(parent),FfiConverterString.lower(name)
+                )
+            },
+            pollFunc: ffi_hop_core_rust_future_poll_rust_buffer,
+            completeFunc: ffi_hop_core_rust_future_complete_rust_buffer,
+            freeFunc: ffi_hop_core_rust_future_free_rust_buffer,
+            liftFunc: FfiConverterString.lift,
+            errorHandler: FfiConverterTypeHopError_lift
         )
 }
     
@@ -5870,6 +5895,9 @@ private let initializationResult: InitializationResult = {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_hop_core_checksum_method_connection_close() != 3038) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_hop_core_checksum_method_connection_create_file() != 17662) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_hop_core_checksum_method_connection_create_folder() != 57250) {

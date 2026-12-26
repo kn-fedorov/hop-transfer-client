@@ -163,3 +163,28 @@ async fn permissions_inside_on_this_computer() {
     let r = c.set_permissions_inside(&folder, 0o755, 0o644).await.unwrap();
     assert_eq!((r.done, r.failed, mode(&root.join("sub/closed/f"))), (4, 0, 0o644));
 }
+
+#[tokio::test]
+async fn new_file() {
+    let server = Server::new();
+    server.file("/a.txt", "hello");
+    let (c, _) = open(&server);
+    assert_eq!(c.create_file("/", "b.txt").await.unwrap(), "/b.txt");
+    assert_eq!(server.read("/b.txt").unwrap(), b"");
+    let e = c.create_file("/", "a.txt").await.unwrap_err();
+    assert!(e.to_string().contains("already has something called “a.txt”"), "{e}");
+    for bad in ["", "..", "a/b", "x\ny"] {
+        assert!(matches!(c.create_file("/", bad).await, Err(HopError::InvalidName { .. })), "{bad:?}");
+    }
+    assert_eq!(server.read("/a.txt").unwrap(), b"hello");
+
+    let dir = tempfile::tempdir().unwrap();
+    let c = FileCommands { fs: Arc::new(hop_core::infrastructure::protocols::local::LocalFs::new(None)), disk: Arc::new(Disk) };
+    let here = text(dir.path());
+    std::os::unix::fs::symlink("nowhere", dir.path().join("broken")).unwrap();
+    assert_eq!(std::fs::read(c.create_file(&here, "new").await.unwrap()).unwrap(), b"");
+    std::fs::write(dir.path().join("new"), "mine").unwrap();
+    assert!(c.create_file(&here, "new").await.is_err() && c.create_file(&here, "broken").await.is_err());
+    assert_eq!(std::fs::read(dir.path().join("new")).unwrap(), b"mine");
+    assert!(!dir.path().join("nowhere").exists());
+}

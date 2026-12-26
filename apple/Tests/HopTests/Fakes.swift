@@ -61,6 +61,10 @@ final class FakeConnection: ConnectionProtocol, @unchecked Sendable {
         try note("mkdir \(name)")
         return parent + "/" + name
     }
+    func createFile(parent: String, name: String) async throws -> String {
+        try note("touch \(name)")
+        return parent + "/" + name
+    }
     func delete(entries: [FileEntry]) async throws { try note("delete \(entries.map(\.path))") }
     func duplicate(entry: FileEntry) async throws -> String { try note("duplicate \(entry.name)"); return entry.path + " 2" }
     func homePath() -> String { "/home" }
