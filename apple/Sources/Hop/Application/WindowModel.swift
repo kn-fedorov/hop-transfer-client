@@ -95,7 +95,7 @@ final class WindowModel {
     }
 
     /// Prefer a live session over a disconnected duplicate. Never replace another server.
-    func openServer(_ site: Site, secret: String? = nil, newSession: Bool = false, fromForm: Bool = false) {
+    func openServer(_ site: Site, secret: String? = nil, newSession: Bool = false, fromForm: Bool = false, at favorite: Favorite? = nil) {
         let candidates = ([browser] + tabs.filter { $0 !== browser }).filter { tab in
             guard !tab.paired, let current = tab.sessionSite, current.id == site.id else { return false }
             return !fromForm || (current.formKey == site.formKey && current.port == site.port && current.auth == site.auth)
@@ -104,6 +104,7 @@ final class WindowModel {
             ?? candidates.first { $0.connectingTo != nil || $0.remote != nil }
         if !newSession, let live = active {
             selectedTab = live.id
+            if let favorite { live.show(favorite) }
             if live.lost != nil { live.reconnectNow() }
             return
         }
@@ -114,8 +115,22 @@ final class WindowModel {
         else if let blank = tabs.first(where: { $0.isEmpty && $0.customTitle == nil }) { tab = blank }
         else { tab = newTab() }
         selectedTab = tab.id
+        if let favorite { tab.show(favorite) }
         if let secret, !secret.isEmpty { tab.connect(to: site, secret: secret) }
         else { tab.connect(to: site) }
+    }
+
+    /// Shows a favorite folder, and connects to its server first if needed.
+    func openFavorite(_ favorite: Favorite, inNewTab: Bool = false) {
+        guard let id = favorite.serverID else {
+            (inNewTab || !browser.hasThisMac ? newTab() : browser).show(favorite)
+            return
+        }
+        guard let site = app.servers.site(id: id) else {
+            app.toasts.show(.danger, "Couldn’t open “\(favorite.name)”", "Its server is no longer saved.")
+            return
+        }
+        openServer(site, newSession: inNewTab, at: favorite)
     }
 
     func reconnect(_ tab: BrowserModel) {

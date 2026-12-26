@@ -298,6 +298,7 @@ struct PaneView: View {
             pasteButton
             Button { pane.newFolderRequest += 1 } label: { Label("New Folder", systemImage: "folder.badge.plus") }
             Button { pane.newFileRequest += 1 } label: { Label("New File", systemImage: "doc.badge.plus") }
+            favoriteButton(pane.path)
             Button { pane.refresh() } label: { Label("Refresh", systemImage: "arrow.clockwise") }
             Toggle("Show Hidden Files", isOn: $showHidden)
         } else {
@@ -352,6 +353,7 @@ struct PaneView: View {
                     }
                 }
             } label: { Label("Tags", systemImage: "tag") }
+            if items.count == 1, items[0].isDir { favoriteButton(items[0].path) }
             Divider()
             Button { renaming = items } label: {
                 Label(items.count == 1 ? "Rename" : "Rename \(items.count) Items…", systemImage: "pencil")
@@ -368,6 +370,13 @@ struct PaneView: View {
             Button(role: .destructive) { requestDelete(items) } label: {
                 Label(pane.isLocal ? "Move to Trash" : "Delete from \(pane.site.displayName)…", systemImage: "trash")
             }
+        }
+    }
+
+    private func favoriteButton(_ folder: String) -> some View {
+        let known = app.servers.favorite(folder, on: pane.site) != nil
+        return Button { pane.toggleFavorite(folder) } label: {
+            Label(known ? "Remove from Favorites" : "Add to Favorites", systemImage: known ? "star.slash" : "star")
         }
     }
 

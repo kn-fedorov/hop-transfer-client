@@ -8,6 +8,10 @@ struct HopCommands: Commands {
     @Environment(\.openWindow) private var openWindow
     @AppStorage(Pref.showHidden) private var showHidden = true
 
+    private var isFavorite: Bool {
+        pane.map { app.servers.favorite($0.folderForFavorites, on: $0.site) != nil } ?? false
+    }
+
     private func tabName(_ index: Int) -> String {
         guard let window, window.tabs.indices.contains(index) else { return "Tab \(index + 1)" }
         return window.title(for: window.tabs[index])
@@ -110,6 +114,9 @@ struct HopCommands: Commands {
             Divider()
             Button("Go to Folder…") { pane?.pathEditRequest += 1 }
                 .keyboardShortcut("g", modifiers: [.command, .shift])
+                .disabled(pane == nil)
+            Button(isFavorite ? "Remove from Favorites" : "Add to Favorites") { if let pane { pane.toggleFavorite(pane.folderForFavorites) } }
+                .keyboardShortcut("t", modifiers: [.command, .control])
                 .disabled(pane == nil)
             Button("Switch Side") {
                 guard let b = window?.browser, b.connectedSite != nil else { return }

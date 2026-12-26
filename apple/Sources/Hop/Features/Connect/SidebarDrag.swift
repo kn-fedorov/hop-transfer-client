@@ -7,6 +7,10 @@ enum SidebarDrag {
     static let folder = UTType(exportedAs: "app.hop.server-folder")
     static let pin = UTType(exportedAs: "app.hop.pinned-server")
 
+    static let favorite = UTType(exportedAs: "app.hop.favorite-folder")
+    /// Says that a server's files are dragged. Which ones stays inside Hop.
+    static let serverFiles = UTType(exportedAs: "app.hop.dragged-server-files")
+
     static func types(pinned: Bool) -> [UTType] { pinned ? [pin] : [server, folder] }
 
     static func provider(key: ServerItem, pinned: Bool) -> NSItemProvider {
@@ -16,6 +20,10 @@ enum SidebarDrag {
         case .server(let id): type = pinned ? pin : server; value = id
         case .folder(let name): type = folder; value = name
         }
+        return provider(type, value)
+    }
+
+    static func provider(_ type: UTType, _ value: String) -> NSItemProvider {
         let provider = NSItemProvider()
         provider.registerDataRepresentation(for: type, visibility: .ownProcess) { finish in
             finish(Data(value.utf8), nil)

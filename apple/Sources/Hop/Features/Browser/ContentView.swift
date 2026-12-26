@@ -236,6 +236,8 @@ struct TabSidebar: View {
     @Binding var showTabs: Bool
     @State private var creatingFolder = false
     @State private var deleting: Site?
+    /// A folder is dragged over the sidebar.
+    @State private var folderOver = false
     @Environment(\.openWindow) private var openWindow
 
     var body: some View {
@@ -252,6 +254,8 @@ struct TabSidebar: View {
 
             TabList(window: window)
             ScrollView {
+                FavoriteSection(library: window.app.servers, open: { window.openFavorite($0) },
+                                openInNewTab: { window.openFavorite($0, inNewTab: true) }, targeted: folderOver)
                 let connectedIDs = window.connectedIDs
                 ServerSections(library: window.app.servers, addServer: { window.openConnect(in: $0) },
                                newFolder: { creatingFolder = true },
@@ -282,6 +286,7 @@ struct TabSidebar: View {
                 .padding(.vertical, 4)
             }
             .padding(.top, 10)
+            .onDrop(of: FavoriteDrop.types, delegate: FavoriteDrop(app: window.app, targeted: $folderOver))
             SidebarRow(title: "Settings", quiet: true) { Icon("gearshape") }
                 action: { openWindow(id: "settings") }
                 .padding(DS.sidebarInsets)
@@ -290,7 +295,7 @@ struct TabSidebar: View {
         .sidebarBackground()
         .sheet(item: $deleting) { site in
             HopAlert(tone: .danger, symbol: "trash", title: "Delete “\(site.displayName)”?",
-                       message: "Removes this saved server and its Keychain password. Open tabs stay connected.") {
+                       message: "Removes this saved server, its Keychain password and its favorites. Open tabs stay connected.") {
                 Button("Cancel") { deleting = nil }.keyboardShortcut(.cancelAction)
                 Button("Delete", role: .destructive) {
                     window.app.servers.delete(site)

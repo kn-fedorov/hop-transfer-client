@@ -169,6 +169,8 @@ struct FileTable: NSViewRepresentable {
         private var telling = false
         /// What is being dragged out of this table.
         private(set) var dragged: [FileEntry] = []
+        /// The list whose files are being dragged, for the sidebar.
+        static weak var dragging: Coordinator?
 
         init(_ parent: FileTable) { self.parent = parent }
 
@@ -272,10 +274,12 @@ struct FileTable: NSViewRepresentable {
 
         func tableView(_ tableView: NSTableView, draggingSession session: NSDraggingSession, willBeginAt point: NSPoint, forRowIndexes rows: IndexSet) {
             dragged = rows.filter(entries.indices.contains).map { entries[$0] }
+            Self.dragging = self
         }
 
         func tableView(_ tableView: NSTableView, draggingSession session: NSDraggingSession, endedAt point: NSPoint, operation: NSDragOperation) {
             dragged = []
+            Self.dragging = nil
             target(false)
             // Finder may have moved the files away.
             if operation != [], parent.pane.isLocal { parent.pane.refresh() }
@@ -451,6 +455,14 @@ struct FileTable: NSViewRepresentable {
             super.init()
             fileType = (entry.isDir ? .folder : UTType(filenameExtension: (entry.name as NSString).pathExtension) ?? .data).identifier
             delegate = self
+        }
+
+        override func writableTypes(for pasteboard: NSPasteboard) -> [NSPasteboard.PasteboardType] {
+            super.writableTypes(for: pasteboard) + [.init(SidebarDrag.serverFiles.identifier)]
+        }
+
+        override func pasteboardPropertyList(forType type: NSPasteboard.PasteboardType) -> Any? {
+            type.rawValue == SidebarDrag.serverFiles.identifier ? Data() : super.pasteboardPropertyList(forType: type)
         }
 
         func filePromiseProvider(_ provider: NSFilePromiseProvider, fileNameForType type: String) -> String { FilePath.leaf(of: entry.name) }

@@ -35,6 +35,16 @@
             <key>UTTypeConformsTo</key><array><string>public.data</string></array>
         </dict>
         <dict>
+            <key>UTTypeIdentifier</key><string>app.hop.favorite-folder</string>
+            <key>UTTypeDescription</key><string>Hop Favorite Folder</string>
+            <key>UTTypeConformsTo</key><array><string>public.data</string></array>
+        </dict>
+        <dict>
+            <key>UTTypeIdentifier</key><string>app.hop.dragged-server-files</string>
+            <key>UTTypeDescription</key><string>Hop Dragged Server Files</string>
+            <key>UTTypeConformsTo</key><array><string>public.data</string></array>
+        </dict>
+        <dict>
             <key>UTTypeIdentifier</key><string>app.hop.workspace-tab</string>
             <key>UTTypeDescription</key><string>Hop Workspace Tab</string>
             <key>UTTypeConformsTo</key><array><string>public.data</string></array>

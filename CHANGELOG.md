@@ -29,6 +29,8 @@ with the same number. New entries go under Unreleased.
   instead, and removes the originals only once everything has arrived
 - Undo with ⌘Z for renaming, moving, new folders and files, and moving to the Trash. Hop refuses, and says
   why, if something has changed since
+- Favorite folders in the sidebar, on this Mac and on saved servers: drag a folder there, or choose Add to
+  Favorites (⌃⌘T). Opening one connects first if needed. Removing one leaves the folder alone
 
 ## 0.1.0
 
