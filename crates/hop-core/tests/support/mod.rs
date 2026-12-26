@@ -306,6 +306,10 @@ impl FileSystem for MemoryFs {
             return Err(HopError::remote(format!("{p}: no such folder")));
         }
         files.insert(p.into(), Node { data: Some(data), modified: Some(1), mode: None });
+        if self.stores_objects() {
+            // S3 makes every new version private.
+            self.0.public.lock().unwrap().remove(p);
+        }
         Ok(())
     }
     async fn discard(&self, r: &Resume) {

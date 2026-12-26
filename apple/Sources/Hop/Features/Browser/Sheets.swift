@@ -467,17 +467,33 @@ private struct SheetWatch: NSViewRepresentable {
     }
 }
 
-/// "Move “logo.png” without its access list?"
+/// "Go on without the access list of “logo.png”?"
 struct AccessSheet: View {
     let prompt: AccessPrompt
 
     var body: some View {
         HopAlert(tone: .info, symbol: "person.2", title: "Go on without the access list of “\(FilePath.leaf(of: prompt.file))”?", message: prompt.message) {
-            Text("If you go on, the same goes for everything else in this move. If you stop, no original is deleted.")
+            Text(consequence)
                 .font(.detail).foregroundStyle(DS.muted).fixedSize(horizontal: false, vertical: true)
         } actions: {
-            Button("Stop moving") { prompt.answer(false) }.buttonStyle(.bordered).keyboardShortcut(.cancelAction)
+            Button(stop) { prompt.answer(false) }.buttonStyle(.bordered).keyboardShortcut(.cancelAction)
             Button("Go on without") { prompt.answer(true) }.buttonStyle(.bordered)
+        }
+    }
+
+    private var stop: String {
+        switch prompt.activity {
+        case .move: "Stop moving"
+        case .upload: "Stop uploading"
+        case .edit: "Don’t upload"
+        }
+    }
+
+    private var consequence: String {
+        switch prompt.activity {
+        case .move: "If you go on, the same goes for everything else in this move. If you stop, no original is deleted."
+        case .upload: "If you go on, the same goes for everything else in this upload. If you stop, the file on the server stays as it is."
+        case .edit: "If you go on, Hop won’t ask this again for this file until you quit Hop. If you don’t, your edited copy stays on this Mac."
         }
     }
 }

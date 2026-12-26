@@ -284,8 +284,8 @@ impl S3Fs {
         Ok(out)
     }
 
-    async fn put_object(&self, src: &Path, bucket: &str, key: &str, len: u64, progress: Progress<'_>, ctx: &str) -> Result<()> {
-        let (rb, _) = self.signed(Method::PUT, bucket, key, &[], &[], None)?;
+    async fn put_object(&self, src: &Path, bucket: &str, key: &str, len: u64, access: &[(&str, String)], progress: Progress<'_>, ctx: &str) -> Result<()> {
+        let (rb, _) = self.signed(Method::PUT, bucket, key, &[], access, None)?;
         let resp = http::send_file(rb, src, 0, len, ctx, progress).await?;
         if resp.status().is_success() { Ok(()) } else { Err(error_from(resp, ctx, false).await) }
     }
@@ -306,7 +306,7 @@ impl S3Fs {
         }
         self.discard(resume).await;
         resume.clear();
-        let resp = self.send(Method::POST, bucket, key, &[("uploads", "")], &[], None).await?;
+        let resp = self.send(Method::POST, bucket, key, &[("uploads", "")], &access_of(resume), None).await?;
         let body = ok_text(resp, ctx).await?;
         let upload_id = xml::first(&body, "UploadId").filter(|s| !s.is_empty())
             .ok_or_else(|| HopError::remote(format!("{ctx}: the server didn't start the upload.")))?;
@@ -486,6 +486,28 @@ impl S3Fs {
         Ok(out)
     }
 
+    /// Sets the list of an object to `wanted` and reads it back. `access` is the list to keep.
+    async fn put_grants(&self, p: &str, access: &Access, wanted: Grants) -> Result<()> {
+        let lost = |why: &str| cannot_keep(access, why);
+        let Some(headers) = grant_headers(&Access { owner: access.owner.clone(), grants: wanted.clone() }) else {
+            return Err(lost("Its access list has something in it that Hop doesn't know."));
+        };
+        let (bucket, key) = split_exact(p);
+        let ctx = format!("Cannot set who may open {p}");
+        let resp = self.send(Method::PUT, bucket, key, &[("acl", "")], &headers, Some(Vec::new())).await?;
+        if !resp.status().is_success() {
+            return Err(match error_from(resp, &ctx, false).await {
+                HopError::Remote { message } => lost(&message),
+                e => e,
+            });
+        }
+        // A service may say yes and ignore it.
+        match self.grants(p).await? {
+            Some(now) if now.grants == wanted => Ok(()),
+            _ => Err(lost("The server didn't keep the access list.")),
+        }
+    }
+
     /// An object's access list, or None when this server or bucket has none.
     async fn grants(&self, p: &str) -> Result<Option<Access>> {
         let (bucket, key) = split_exact(p);
@@ -609,15 +631,26 @@ fn grant_headers(access: &Access) -> Option<Vec<(&'static str, String)>> {
     Some(out)
 }
 
-/// What a private copy would change for others.
+type Grants = std::collections::BTreeSet<(Grantee, String)>;
+
+fn cannot_keep(access: &Access, why: &str) -> HopError {
+    HopError::access(format!("{}. {why}", lost_access(access)))
+}
+
+/// Headers that give an upload its access list right away.
+fn access_of(resume: &Resume) -> Vec<(&'static str, String)> {
+    resume.access.as_ref().and_then(grant_headers).unwrap_or_default()
+}
+
+/// What losing the list would change for others.
 fn lost_access(access: &Access) -> &'static str {
     let group = |end: &str| access.grants.iter().any(|(who, _)| matches!(who, Grantee::Group(uri) if uri.ends_with(end)));
     if group("/AllUsers") {
-        "Anyone can open it now, but only you could open the copy"
+        "Anyone can open it now, but afterwards only you could"
     } else if group("/AuthenticatedUsers") {
-        "Everyone with an AWS account can open it now, but only you could open the copy"
+        "Everyone with an AWS account can open it now, but afterwards only you could"
     } else {
-        "It is shared with other accounts, but the copy wouldn't be"
+        "It is shared with other accounts now, but afterwards it wouldn't be"
     }
 }
 
@@ -821,11 +854,15 @@ impl FileSystem for S3Fs {
     }
 
     async fn access(&self, p: &str) -> Result<Option<Access>> {
-        Ok(self.grants(p).await?.filter(|a| !a.is_private()))
+        match self.grants(p).await {
+            Ok(list) => Ok(list.filter(|a| !a.is_private())),
+            Err(HopError::Access { message }) => Err(HopError::access(format!("{message} If others can open it now, afterwards only you could."))),
+            Err(e) => Err(e),
+        }
     }
 
     async fn set_access(&self, p: &str, access: &Access) -> Result<()> {
-        let lost = |why: &str| HopError::access(format!("{}. {why}", lost_access(access)));
+        let lost = |why: &str| cannot_keep(access, why);
         let there = match self.grants(p).await {
             Ok(Some(there)) => there,
             Ok(None) => return Err(lost("The place it goes to has no access lists.")),
@@ -841,22 +878,17 @@ impl FileSystem for S3Fs {
         if there.grants == wanted {
             return Ok(());
         }
-        let Some(headers) = grant_headers(&Access { owner: there.owner, grants: wanted.clone() }) else {
-            return Err(lost("Its access list has something in it that Hop doesn't know."));
-        };
-        let (bucket, key) = split_exact(p);
-        let ctx = format!("Cannot set who may open {p}");
-        let resp = self.send(Method::PUT, bucket, key, &[("acl", "")], &headers, Some(Vec::new())).await?;
-        if !resp.status().is_success() {
-            return Err(match error_from(resp, &ctx, false).await {
-                HopError::Remote { message } => lost(&message),
-                e => e,
-            });
-        }
-        // A service may say yes and ignore it.
-        match self.grants(p).await? {
-            Some(now) if now.grants == wanted => Ok(()),
-            _ => Err(lost("The server didn't keep the access list.")),
+        self.put_grants(p, access, wanted).await
+    }
+
+    async fn keepable_access(&self, p: &str) -> Result<Option<Access>> {
+        match self.access(p).await {
+            Ok(Some(access)) => {
+                self.put_grants(p, &access, access.grants.clone()).await?;
+                Ok(Some(access))
+            }
+            Err(HopError::Remote { .. }) if !self.exists(p).await? => Ok(None),
+            r => r,
         }
     }
 
@@ -895,7 +927,7 @@ impl FileSystem for S3Fs {
         if len >= MULTIPART_FROM {
             self.put_multipart(src, &bucket, &key, resume, progress, &ctx).await
         } else {
-            self.put_object(src, &bucket, &key, len, progress, &ctx).await
+            self.put_object(src, &bucket, &key, len, &access_of(resume), progress, &ctx).await
         }
     }
 

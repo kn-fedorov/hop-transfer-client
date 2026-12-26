@@ -67,6 +67,12 @@ final class TransferCenter {
 
     func host(of id: UInt64) -> String { all.first { $0.id == id }?.host ?? "" }
 
+    /// What a transfer that may lose an access list is doing.
+    func activity(of id: UInt64) -> AccessPrompt.Activity {
+        if let copy = edits[id] { return .edit(copy) }
+        return moves[id] != nil ? .move : .upload
+    }
+
     // MARK: Commands: starting
 
     func upload(_ paths: [String], to folder: String, on site: Site, secret: String?) {

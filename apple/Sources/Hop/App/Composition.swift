@@ -24,7 +24,11 @@ extension AppModel {
             if conflict.changedSinceOpened { opened.asked(about: conflict.name) }
             prompts.ask(about: conflict, host: transfers?.host(of: conflict.transferId) ?? "", answer: answer)
         }
-        bridge.askAboutAccess = { prompts.ask(aboutAccessTo: $1, message: $2, transfer: $0, answer: $3) }
+        bridge.askAboutAccess = { [weak transfers] id, file, message, answer in
+            let activity = transfers?.activity(of: id) ?? .upload
+            let asks = prompts.ask(aboutAccessTo: file, message: message, transfer: id, during: activity, answer: answer)
+            if asks, case .edit = activity { opened.askedAboutAccess(to: FilePath.leaf(of: file)) }
+        }
         return AppModel(
             servers: servers,
             transfers: transfers,

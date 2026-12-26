@@ -141,6 +141,15 @@ pub trait FileSystem: Send + Sync {
     async fn access(&self, _path: &str) -> Result<Option<Access>> { Ok(None) }
     /// Lets the same people open this object. `HopError::Access` when that isn't possible.
     async fn set_access(&self, _path: &str, _access: &Access) -> Result<()> { Ok(()) }
+    /// The access list of a file that is about to be replaced, once it is sure that it can be set
+    /// again: this sets what is already there. None when there is no such file, or nothing to lose.
+    async fn keepable_access(&self, path: &str) -> Result<Option<Access>> {
+        let access = self.access(path).await?;
+        if let Some(a) = &access {
+            self.set_access(path, a).await?;
+        }
+        Ok(access)
+    }
     async fn remove_stored(&self, _path: &str) -> Result<()> { Err(no_copies()) }
 
     /// True for storage of objects, which has no real folders and can't rename: a folder is copied
@@ -207,6 +216,8 @@ pub struct Resume {
     pub before: Option<u64>,
     /// An unfinished S3 multipart upload.
     pub multipart: Option<Multipart>,
+    /// Who may open the file once it is across. S3 takes this along with the upload.
+    pub access: Option<Access>,
     /// The local file an unfinished download is written to.
     pub partial: Option<PathBuf>,
     /// Told how many bytes didn't need copying again.

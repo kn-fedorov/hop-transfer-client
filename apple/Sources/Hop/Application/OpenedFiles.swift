@@ -129,6 +129,11 @@ final class OpenedFiles {
         notifier.notify("Replace the file on the server?", transfers.isPrivate ? "Unlock Hop to answer." : "“\(name)” changed there since you opened it.")
     }
 
+    /// The same, for a file that others could no longer open.
+    func askedAboutAccess(to name: String) {
+        notifier.notify("Upload without the access list?", transfers.isPrivate ? "Unlock Hop to answer." : "Hop can’t keep who may open “\(name)”.")
+    }
+
     // MARK: Events
 
     /// A copy arrived and is about to be opened.

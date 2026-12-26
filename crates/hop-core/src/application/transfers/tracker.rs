@@ -501,6 +501,34 @@ impl Tracker {
         fs.upload(src, dest, &mut self.begin(key, size).resume, self.as_ref()).await
     }
 
+    /// Uploads over a file that is there, which the same people can open afterwards.
+    pub async fn send_over(self: &Arc<Self>, fs: &dyn FileSystem, key: &str, src: &Path, size: u64, dest: &str) -> Result<()> {
+        // After a cut the new version may be there already, without its list.
+        let known = self.state.lock().unwrap().access.get(key).cloned();
+        let access = match known {
+            Some(access) => access,
+            None => {
+                let access = self.or_without_access(dest, fs.keepable_access(dest).await).await?.flatten();
+                self.state.lock().unwrap().access.insert(key.to_string(), access.clone());
+                access
+            }
+        };
+        {
+            let mut attempt = self.begin(key, size);
+            attempt.resume.access = access.clone();
+            fs.upload(src, dest, &mut attempt.resume, self.as_ref()).await?;
+        }
+        if let Some(access) = access {
+            // Mostly a look: the upload took the list along, unless the service ignores that.
+            fs.set_access(dest, &access).await.map_err(|e| match e {
+                HopError::Access { .. } => HopError::remote(format!("{dest} was uploaded, but the server didn't keep its access list. Not everyone who could open it before still can.")),
+                e => e,
+            })?;
+        }
+        self.state.lock().unwrap().access.remove(key);
+        Ok(())
+    }
+
     pub async fn fetch(self: &Arc<Self>, fs: &dyn FileSystem, key: &str, src: &str, size: u64, dest: &Path) -> Result<()> {
         fs.download(src, dest, &mut self.begin(key, size).resume, self.as_ref()).await
     }

@@ -41,6 +41,21 @@ struct FaultTests {
         #expect(answers == ["1 true", "3 false", "2 false"] && p.access == nil)
     }
 
+    /// Every save would ask the same otherwise. A no, or another reason, is asked again.
+    @Test func anEditedFileAsksOnceAboutItsAccessList() {
+        let p = Prompts()
+        var answers: [Bool] = []
+        let ask = { (message: String, activity: AccessPrompt.Activity) in
+            p.ask(aboutAccessTo: "/b/f", message: message, transfer: 1, during: activity) { answers.append($0) }
+        }
+        #expect(ask("denied", .edit("/copy")))
+        p.access?.answer(false)
+        #expect(ask("denied", .edit("/copy")))
+        p.access?.answer(true)
+        #expect(!ask("denied", .edit("/copy")) && answers == [false, true, true] && p.access == nil)
+        #expect(ask("public", .edit("/copy")) && ask("denied", .edit("/other")) && ask("denied", .upload) && ask("denied", .upload))
+    }
+
     @Test func oneAnswerPerServer() async {
         let p = Prompts()
         let asked = ["x", "y", "x"].map { host in Task { await p.askToTrust(key(host)) } }

@@ -9,7 +9,7 @@ use super::tracker::Tracker;
 use crate::domain::error::{HopError, Result};
 use crate::domain::file::{at_once, FileSystem, FileVersion};
 use crate::domain::path;
-use crate::domain::sync::{SyncAction, SyncItem, SyncPlan};
+use crate::domain::sync::{NEW, SyncAction, SyncItem, SyncPlan};
 
 /// Copies one plan's files. Folders are created as needed; deletions run last, and
 /// only once every copy has made it.
@@ -87,6 +87,8 @@ async fn one(fs: &dyn FileSystem, plan: &SyncPlan, item: &SyncItem, index: usize
     }
     let _moving = t.moving(index);
     match item.action {
+        // New ones have nobody's access to lose.
+        SyncAction::Upload if item.reason != NEW => t.send_over(fs, &item.path, &local, item.size, &remote).await?,
         SyncAction::Upload => t.send(fs, &item.path, &local, item.size, &remote).await?,
         SyncAction::Download => t.fetch(fs, &item.path, &remote, item.size, &local).await?,
         SyncAction::DeleteRemote => fs.remove_file(&remote).await?,

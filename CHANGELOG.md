@@ -16,6 +16,8 @@ with the same number. New entries go under Unreleased.
   then deletes the originals, with progress in the transfer list. A public file stays public
 - Duplicate copies folders with everything in them, on this Mac and on servers. A copy that is
   stopped or fails is deleted again
+- Uploading over a file on S3, also by saving one you opened, keeps who can open it. If Hop can't
+  keep that, it asks first
 
 ## 0.1.0
 

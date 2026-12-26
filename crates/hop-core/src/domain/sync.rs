@@ -35,6 +35,9 @@ pub enum SyncAction {
     DeleteLocal,
 }
 
+/// The reason for copying a file that the other side doesn't have.
+pub const NEW: &str = "New";
+
 #[derive(Debug, Clone, PartialEq, uniffi::Record)]
 pub struct SyncItem {
     /// Relative to the two roots, with `/` between parts.
@@ -78,7 +81,7 @@ fn diff(source: &Listing, target: &Listing, compare: SyncCompare) -> (Vec<(Strin
     let mut same = 0;
     for (p, s) in source {
         match target.get(p) {
-            None => copy.push((p.clone(), s.size, "New")),
+            None => copy.push((p.clone(), s.size, NEW)),
             Some(t) if s.size != t.size => copy.push((p.clone(), s.size, "Different size")),
             // Two seconds of slack: FAT and some FTP servers round times.
             Some(t) if compare == SyncCompare::DateAndSize && matches!((s.modified, t.modified), (Some(a), Some(b)) if a > b + 2) => {

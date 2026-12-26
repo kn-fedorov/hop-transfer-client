@@ -187,6 +187,12 @@ impl FileSystem for LoggedFs {
         self.done(r, |_| "Done".into())
     }
 
+    async fn keepable_access(&self, path: &str) -> Result<Option<Access>> {
+        self.cmd(format!("Check the access list of {path}"));
+        let r = self.inner.keepable_access(path).await;
+        self.done(r, |a| if a.is_some() { "Shared with others" } else { "Not shared" }.into())
+    }
+
     async fn remove_stored(&self, path: &str) -> Result<()> {
         self.cmd(format!("Delete {path}"));
         let r = self.inner.remove_stored(path).await;

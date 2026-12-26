@@ -669,8 +669,12 @@ struct ScreenTests {
         try await Self.draw("conflict", ConflictSheet(prompt: ConflictPrompt(conflict: clash, host: "h") { _ in }), t)
         let changed = TransferConflict(transferId: 1, name: "index.html", direction: .upload, sourceSize: 8200, sourceModified: 1_700_000_000, targetSize: 8100, targetModified: 1_700_003_600, count: 1, changedSinceOpened: true)
         try await Self.draw("conflict-edited", ConflictSheet(prompt: ConflictPrompt(conflict: changed, host: "shop.test") { _ in }), t)
-        let access = AccessPrompt(transferID: 1, file: "/bucket/site/logo.png", message: "Anyone can open it now, but only you could open the copy. The server didn't keep the access list.") { _ in }
+        let access = AccessPrompt(transferID: 1, file: "/bucket/site/logo.png", message: "Anyone can open it now, but afterwards only you could. The server didn't keep the access list.") { _ in }
         try await Self.draw("access", AccessSheet(prompt: access), t)
+        for (name, activity) in [("upload", .upload), ("edit", .edit("/copy"))] as [(String, AccessPrompt.Activity)] {
+            let prompt = AccessPrompt(transferID: 1, activity: activity, file: access.file, message: "Hop can't tell who may open /bucket/site/logo.png: permission denied. If others can open it now, afterwards only you could.") { _ in }
+            try await Self.draw("access-\(name)", AccessSheet(prompt: prompt), t)
+        }
         for (i, e) in [HopError.Authentication(message: "no"), .Connection(message: "Timed out"), .HostKeyChanged(host: "h", fingerprint: "SHA256:x", file: "/k", line: 3)].enumerated() {
             try await Self.draw("failure-\(i)", FailureSheet(failure: ConnectFailure(site: server("shop"), error: e, text: describe(e)), retry: {}, edit: {}, askPassword: {}), t)
         }

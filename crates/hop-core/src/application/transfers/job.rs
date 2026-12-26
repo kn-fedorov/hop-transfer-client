@@ -3,7 +3,7 @@
 use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 
-use crate::domain::file::{FileEntry, FileVersion, Resume, Stored};
+use crate::domain::file::{Access, FileEntry, FileVersion, Resume, Stored};
 use crate::domain::path;
 use crate::domain::sync::SyncPlan;
 use crate::domain::transfer::TransferDirection;
@@ -81,6 +81,8 @@ pub struct JobState {
     pub copied: HashMap<String, Stored>,
     /// The user agreed to lose access lists.
     pub without_access: bool,
+    /// Who could open the files that uploads replace, by planned destination.
+    pub access: HashMap<String, Option<Access>>,
     /// Where a duplicate goes.
     pub place: Option<Place>,
     /// Files of a duplicate that travel through this computer, by where they go.

@@ -34,7 +34,11 @@ pub async fn run(fs: &dyn FileSystem, local: &Path, opened: &FileEntry, t: &Arc<
         t.count_done(version);
     } else {
         let _moving = t.moving(0);
-        t.send(fs, remote, local, version.size, remote).await?;
+        if there.is_some() {
+            t.send_over(fs, remote, local, version.size, remote).await?;
+        } else {
+            t.send(fs, remote, local, version.size, remote).await?;
+        }
         if fs.supports_attrs() {
             let mode = there.as_ref().and_then(|e| e.permissions).or(opened.permissions);
             let date = version.modified.filter(|_| t.options.keep_dates);
