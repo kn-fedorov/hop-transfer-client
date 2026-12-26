@@ -52,7 +52,7 @@ There is no separate develop or release branch.
 ```bash
 scripts/test.sh            # everything
 scripts/test.sh engine     # fast: no network, no servers
-scripts/test.sh servers    # against real servers started on this computer (needs Python 3)
+scripts/test.sh servers    # against real servers started on this computer (needs Python 3.10 or later)
 scripts/test.sh app        # the Mac app
 scripts/test.sh speed      # how fast folders go over a slow line
 scripts/test-wifi.sh       # turns this Mac's Wi-Fi off twice during real transfers
