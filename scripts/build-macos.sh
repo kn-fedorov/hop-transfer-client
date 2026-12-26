@@ -14,6 +14,17 @@ CARGO_FLAGS=()
 [[ "$CONFIG" == "release" ]] && CARGO_FLAGS=(--release)
 RUST_OUT="$ROOT/target/$CONFIG"
 
+# A release names no folder of the computer it was built on.
+SWIFT_FLAGS=()
+if [[ "$CONFIG" == "release" ]]; then
+    CARGO_DIR="${CARGO_HOME:-$HOME/.cargo}"
+    SEP=$'\x1f'
+    export CARGO_ENCODED_RUSTFLAGS="--remap-path-prefix=$HOME=/home${SEP}--remap-path-prefix=$CARGO_DIR=/cargo${SEP}--remap-path-prefix=$ROOT=/hop"
+    MAPS="-ffile-prefix-map=$HOME=/home -ffile-prefix-map=$CARGO_DIR=/cargo -ffile-prefix-map=$ROOT=/hop"
+    export CFLAGS="${CFLAGS:-} $MAPS" CXXFLAGS="${CXXFLAGS:-} $MAPS"
+    SWIFT_FLAGS=(-Xswiftc -file-prefix-map -Xswiftc "$ROOT=/hop" -Xswiftc -debug-prefix-map -Xswiftc "$ROOT=/hop")
+fi
+
 echo "==> Building Rust core ($CONFIG)"
 cargo build ${CARGO_FLAGS[@]+"${CARGO_FLAGS[@]}"} -p hop-core --manifest-path "$ROOT/Cargo.toml"
 
@@ -30,7 +41,7 @@ mkdir -p "$APPLE/lib"
 cp "$RUST_OUT/libhop_core.a" "$APPLE/lib/libhop_core.a"
 
 echo "==> Building Swift app ($CONFIG)"
-swift build -c "$CONFIG" --package-path "$APPLE"
+swift build -c "$CONFIG" --package-path "$APPLE" ${SWIFT_FLAGS[@]+"${SWIFT_FLAGS[@]}"}
 BIN="$(swift build -c "$CONFIG" --package-path "$APPLE" --show-bin-path)/Hop"
 
 echo "==> Assembling Hop.app"
@@ -38,6 +49,8 @@ APP="$OUT/Hop.app"
 rm -rf "$APP"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 cp "$BIN" "$APP/Contents/MacOS/Hop"
+# Debugging notes, which list the folders of every object file. Function names stay.
+[[ "$CONFIG" == "release" ]] && strip -S "$APP/Contents/MacOS/Hop"
 cp "$APPLE/Support/Info.plist" "$APP/Contents/Info.plist"
 # Build facts for the About window: build number, commit, licence.
 PLIST="$APP/Contents/Info.plist"

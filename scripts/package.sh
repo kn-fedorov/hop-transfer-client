@@ -22,6 +22,10 @@ fi
 "$ROOT/scripts/build-macos.sh" release
 APP="$ROOT/build/Hop.app"
 codesign --verify --strict "$APP"
+if LC_ALL=C grep -raqF -e "$HOME/" -e "$ROOT/" "$APP"; then
+    echo "The app names folders of this computer. scripts/build-macos.sh should leave them out." >&2
+    exit 1
+fi
 
 ZIP="Hop-$VERSION-arm64.zip"
 rm -rf "$DIST"
