@@ -1073,7 +1073,7 @@ dependencies = [
 
 [[package]]
 name = "hop-cli"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "async-trait",
  "hop-core",
@@ -1084,7 +1084,7 @@ dependencies = [
 
 [[package]]
 name = "hop-core"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "async-trait",
  "aws-lc-rs",
@@ -3150,7 +3150,7 @@ dependencies = [
 
 [[package]]
 name = "uniffi-bindgen"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "uniffi",
 ]
