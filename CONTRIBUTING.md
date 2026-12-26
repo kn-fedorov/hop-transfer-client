@@ -52,7 +52,7 @@ There is no separate develop or release branch.
 ```bash
 scripts/test.sh            # everything
 scripts/test.sh engine     # fast: no network, no servers
-scripts/test.sh servers    # against real servers started on this computer (needs Python 3)
+scripts/test.sh servers    # against real servers started on this computer (needs Python 3.10 or later)
 scripts/test.sh app        # the Mac app
 scripts/test.sh speed      # how fast folders go over a slow line
 scripts/test-wifi.sh       # turns this Mac's Wi-Fi off twice during real transfers
@@ -72,6 +72,7 @@ scripts/test-wifi.sh       # turns this Mac's Wi-Fi off twice during real transf
 | Architecture | Each layer only uses the ones below it | `hop-core/tests/layers.rs` |
 | Command line | The `hop` program from start to finish | `hop-cli/tests/cli.rs` |
 | Speed | 200 small files and a 100 MB one over a line with 50 ms delay | `hop-core/tests/speed.rs` |
+| Start to finish | The app on real servers, from the window down: connect, edit, move, copy, undo, search | `WholeAppTests.swift` |
 | Screens | Every screen draws, light and dark (not how it looks) | `ScreenTests.swift` |
 
 A real sleep of the Mac, successful FTPS and HTTPS connections, the real Keychain and clicking through the app are not tested automatically.

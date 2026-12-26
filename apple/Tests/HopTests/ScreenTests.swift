@@ -359,6 +359,8 @@ struct ScreenTests {
             }
             return FakeConnection(target, ["/home": [], folder: entries])
         }
+        t.app.servers.addFavorite("/home/Projects/Northwind", on: .thisMac)
+        t.app.servers.addFavorite("/home/www", on: site)
         let w = WindowModel(app: t.app)
         await eventually("local pane") { w.browser.local?.loading == false }
         w.browser.connect(to: site, secret: "pw")

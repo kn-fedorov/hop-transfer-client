@@ -1,4 +1,4 @@
-asyncssh==2.21.1
+asyncssh==2.24.0
 botocore==1.42.97
 cheroot==11.1.2
 cryptography==51.0.1

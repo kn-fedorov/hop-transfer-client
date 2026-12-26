@@ -23,8 +23,16 @@ if [[ "$WHAT" == servers || "$WHAT" == speed || "$WHAT" == all ]]; then
     VENV="$ROOT/target/test-servers"
     LIST="$ROOT/tests/servers/requirements.txt"
     if ! cmp -s "$LIST" "$VENV/installed.txt"; then
-        echo "==> Setting up the test servers (first run only)"
-        python3 -m venv "$VENV"
+        echo "==> Setting up the test servers (first run, or when their list changed)"
+        PYTHON=""
+        for p in python3 python3.14 python3.13 python3.12 python3.11 python3.10; do
+            if "$p" -c 'import sys; sys.exit(sys.version_info < (3, 10))' 2>/dev/null; then PYTHON="$p"; break; fi
+        done
+        if [[ -z "$PYTHON" ]]; then
+            echo "The test servers need Python 3.10 or later. macOS brings 3.9, so install a newer one first." >&2
+            exit 1
+        fi
+        "$PYTHON" -m venv --clear "$VENV"
         "$VENV/bin/pip" install --quiet --disable-pip-version-check -r "$LIST"
         cp "$LIST" "$VENV/installed.txt"
     fi
