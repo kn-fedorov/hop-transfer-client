@@ -16,8 +16,8 @@ pub enum Job {
     Edited { local: PathBuf, opened: FileEntry },
     /// Moves or renames by copying, on servers that can't do it otherwise. `to` is the new path.
     Move { entry: FileEntry, to: String },
-    /// Makes a copy next to the original.
-    Duplicate { entry: FileEntry },
+    /// Makes a copy next to the original, or in another folder of the same server.
+    Duplicate { entry: FileEntry, folder: Option<String> },
 }
 
 impl Job {
@@ -27,7 +27,7 @@ impl Job {
             Job::Download { entry, .. } => entry.name.clone(),
             Job::Sync { name, .. } => name.clone(),
             Job::Edited { opened, .. } => opened.name.clone(),
-            Job::Move { entry, .. } | Job::Duplicate { entry } => entry.name.clone(),
+            Job::Move { entry, .. } | Job::Duplicate { entry, .. } => entry.name.clone(),
         }
     }
     pub fn destination(&self) -> String {
@@ -37,7 +37,7 @@ impl Job {
             Job::Sync { plan, .. } => plan.remote_root.clone(),
             Job::Edited { opened, .. } => path::parent(&opened.path),
             Job::Move { to, .. } => path::parent(to),
-            Job::Duplicate { entry } => path::parent(&entry.path),
+            Job::Duplicate { entry, folder } => folder.clone().unwrap_or_else(|| path::parent(&entry.path)),
         }
     }
     pub fn direction(&self) -> TransferDirection {

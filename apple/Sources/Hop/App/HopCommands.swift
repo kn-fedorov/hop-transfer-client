@@ -51,6 +51,12 @@ struct HopCommands: Commands {
             Button("New File") { pane?.newFileRequest += 1 }
                 .disabled(pane == nil)
         }
+        CommandGroup(after: .pasteboard) {
+            // Goes to the list with the keyboard, like Copy and Paste.
+            Button("Move Items Here") { NSApp.sendAction(#selector(FileTable.Table.moveItemsHere(_:)), to: nil, from: nil) }
+                .keyboardShortcut("v", modifiers: [.command, .option])
+                .disabled(pane == nil || app.lock.isLocked)
+        }
         CommandGroup(after: .textEditing) {
             Button("Filter Folder") { pane?.filterFocusRequest += 1 }
                 .keyboardShortcut("f")

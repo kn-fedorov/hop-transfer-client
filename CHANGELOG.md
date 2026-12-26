@@ -25,6 +25,10 @@ with the same number. New entries go under Unreleased.
 - New File, next to New Folder, on this Mac and on servers. It never replaces a file
 - Space opens and closes Quick Look, on this Mac and on servers, and it follows the selection. Hop asks
   before it downloads 20 MB or more for it
+- Copy and paste files with ⌘C and ⌘V, between panes, tabs and servers, and with Finder. ⌥⌘V moves them
+  instead, and removes the originals only once everything has arrived
+- Undo with ⌘Z for renaming, moving, new folders and files, and moving to the Trash. Hop refuses, and says
+  why, if something has changed since
 
 ## 0.1.0
 

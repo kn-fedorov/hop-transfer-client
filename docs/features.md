@@ -32,7 +32,9 @@
   - plain FTP is allowed but flagged as unencrypted in the UI
 - Tabs, each with two panes (this Mac on the left, the server on the right):
   browse, sort, filter, show hidden files, new folder, new file, rename,
-  batch rename. A new file is empty, and never replaces one that is there
+  batch rename (replace text, add text, number), delete (local deletes go to the Trash;
+  server deletes ask first unless you turn that off). A new file is empty, and never
+  replaces one that is there
 - Duplicate files and folders, on this Mac and on servers. Folders and files from 16 MB show in the
   transfer list, where they can be stopped
   - A folder's copy is called "site 2 (unfinished)" until all of it is there, and is deleted if it
@@ -40,8 +42,6 @@
   - On this Mac and S3 nothing travels: other servers send each file down and up again
   - Links are copied as links on this Mac and over SFTP. FTP can't, so there Hop refuses a folder
     with a link to a folder, if the server says that it is one
-  (replace text, add text, number), delete (local deletes go to the Trash;
-  server deletes ask first unless you turn that off)
 - A side panel with transfers in progress and recent ones, or details of the
   selection (kind, where, size, date, tags and permissions, which you can change with
   checkboxes or as a number such as 644)
@@ -58,6 +58,24 @@
   moved into place when complete
 - Drag files between the two sides, onto a folder in either list, and to and from
   Finder. Within this Mac a drag moves files (hold ⌥ to copy) and never replaces any
+- Copy files with ⌘C and paste them with ⌘V into the folder a pane shows: within a pane, between
+  panes, tabs and servers, and from Finder. ⌥⌘V (Edit > Move Items Here) moves them instead
+  - Between this Mac and a server they are uploads and downloads, with the same questions about
+    files that are there already. Within this Mac or one server nothing is replaced: where the
+    originals are, or on a server where the name is taken, the copy is called "site 2"
+  - Files copied on this Mac can be pasted in Finder. Files on a server can't, as Finder only takes
+    files that are on this Mac: drag them there instead
+  - The clipboard never holds a server's address or password, or the names of its files. Hop pastes
+    them only while the same server is connected as the same user
+  - Between this Mac and a server, or two servers, ⌥⌘V removes the originals only after it has
+    compared everything with the copies. If anything was left out, renamed, changed or is a link, they
+    stay. Originals on this Mac go to the Trash; those on a server are deleted for good
+- Undo with ⌘Z: rename, move within this Mac or one server, new folder, new file, and move to the
+  Trash. The Edit menu says which, such as Undo Rename. Each tab keeps its last 50 steps until it closes
+  - Hop first checks that the item is as it left it and that its old place is free, and otherwise
+    says why it won't. A new folder or file is only removed while it is empty
+  - Not for anything deleted on a server or replaced, for moves to another disk, or for what a server
+    can only move by copying, such as everything on S3. After those, ⌘Z doesn't reach back to older steps
 - Move files and folders within a server: drag them onto a folder, or choose Move to… in the
   right-click or Server menu. Nothing is replaced, and a drag with ⌥ does nothing
   - S3 can't move folders or rename them, so Hop copies every object, checks the copies and
@@ -100,7 +118,7 @@
   shows the insertion point. Drop a server on the middle of a folder to put
   it inside. Drag it to the edge of a folder heading to move it back out.
   Pinned shortcuts keep their own order. Hop saves both orders automatically.
-- Keyboard first: ⌘U upload, ⌘D download, ⌘I info, ⌘⌫ delete, ⌘T new tab,
+- Keyboard first: ⌘C copy, ⌘V paste, ⌥⌘V move here, ⌘Z undo, ⌘U upload, ⌘D download, ⌘I info, ⌘⌫ delete, ⌘T new tab,
   ⌘[ / ⌘] / ⌘↑ to navigate, ⇧⌘G to type a path, ⇧⌘N new folder, ⌘F filter,
   ⌘E disconnect, ⌘R refresh
 - Settings: appearance, hidden files, delete confirmation, what double-click

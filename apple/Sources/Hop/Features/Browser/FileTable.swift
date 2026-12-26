@@ -131,6 +131,25 @@ struct FileTable: NSViewRepresentable {
             }
         }
 
+        // The Edit menu sends these to whatever has the keyboard, so text fields keep their own.
+        @objc func copy(_ sender: Any?) { coordinator?.copySelection() }
+        @objc func paste(_ sender: Any?) { coordinator?.paste(moving: false) }
+        @objc func moveItemsHere(_ sender: Any?) { coordinator?.paste(moving: true) }
+        @objc func undo(_ sender: Any?) { coordinator?.undo() }
+
+        override func validateUserInterfaceItem(_ item: any NSValidatedUserInterfaceItem) -> Bool {
+            guard let coordinator else { return false }
+            switch item.action {
+            case #selector(copy(_:)): return coordinator.canCopy
+            case #selector(paste(_:)), #selector(moveItemsHere(_:)): return coordinator.canPaste
+            case #selector(undo(_:)):
+                let name = coordinator.undoName
+                (item as? NSMenuItem)?.title = name.map { "Undo \($0)" } ?? "Undo"
+                return name != nil
+            default: return super.validateUserInterfaceItem(item)
+            }
+        }
+
         override func menu(for event: NSEvent) -> NSMenu? {
             coordinator?.activate()
             return coordinator?.menu(forRow: row(at: convert(event.locationInWindow, from: nil)))
@@ -215,6 +234,23 @@ struct FileTable: NSViewRepresentable {
 
         func renameSelection() { if !selected.isEmpty { parent.rename(selected) } }
         func deleteSelection() { if !selected.isEmpty { parent.delete(selected) } }
+
+        // MARK: Copying, pasting and undoing
+
+        private var isLocked: Bool { parent.browser.app.lock.isLocked }
+        var canCopy: Bool { !isLocked && !selected.isEmpty }
+        var canPaste: Bool { parent.browser.canPaste(on: parent.side) }
+        var undoName: String? { isLocked ? nil : parent.browser.undo.next?.name }
+
+        func copySelection() { parent.browser.copy(selected, on: parent.side) }
+        func paste(moving: Bool) {
+            let (browser, side) = (parent.browser, parent.side)
+            Task { await browser.paste(on: side, moving: moving) }
+        }
+        func undo() {
+            let browser = parent.browser
+            Task { await browser.undoLast() }
+        }
 
         func menu(forRow row: Int) -> NSMenu? {
             var items: [FileEntry] = []

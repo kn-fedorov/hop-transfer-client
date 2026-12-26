@@ -41,6 +41,7 @@ extension AppModel {
             toasts: toasts,
             preferences: preferences,
             workspace: workspace,
+            clipboard: MacClipboard(),
             connector: EngineConnector(verifier: HostKeyBridge { await prompts.askToTrust($0) }),
             network: MacNetwork(),
             lock: AppLock(store: EnginePasscode(), fingerprint: TouchID(), presence: MacPresence(), preferences: preferences),

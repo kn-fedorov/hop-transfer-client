@@ -27,7 +27,12 @@ final class BrowserModel: Identifiable {
     let id = UUID()
     let app: AppModel
     private(set) var leftServer: BrowserModel?
-    private var macPane: PaneModel?
+    /// This Mac, also while a server covers it.
+    private(set) var macPane: PaneModel?
+    /// What ⌘Z takes back. A server on the left shares it.
+    let undo: UndoHistory
+    var panes: [PaneModel] { [local, remote, leftServer == nil ? nil : macPane].compactMap { $0 } }
+    func isLost(_ pane: PaneModel) -> Bool { pane === remote ? lost != nil : leftServer?.isLost(pane) ?? false }
     var local: PaneModel? { leftServer?.remote ?? (leftServer == nil ? macPane : nil) }
     /// Whether either pane shows this Mac, which gives both of them the row of quick locations.
     var showsThisMac: Bool { local?.isLocal == true || remote?.isLocal == true }
@@ -36,7 +41,7 @@ final class BrowserModel: Identifiable {
         leftServer?.dispose()
         leftServer = nil
         guard let site else { return }
-        let peer = BrowserModel(app: app, openMac: false)
+        let peer = BrowserModel(app: app, openMac: false, undo: undo)
         leftServer = peer
         if let secret { peer.connect(to: site, secret: secret) } else { peer.connect(to: site) }
     }
@@ -69,8 +74,9 @@ final class BrowserModel: Identifiable {
     @ObservationIgnored private var watchTask: Task<Void, Never>?
     @ObservationIgnored private var reconnectTask: Task<Void, Never>?
 
-    init(app: AppModel, bookmark: TabBookmark? = nil, openMac: Bool = true) {
+    init(app: AppModel, bookmark: TabBookmark? = nil, openMac: Bool = true, undo: UndoHistory? = nil) {
         self.app = app
+        self.undo = undo ?? UndoHistory()
         if let bookmark {
             lastSite = bookmark.serverID == Site.thisMac.id ? .thisMac : app.servers.site(id: bookmark.serverID)
             customTitle = bookmark.name
@@ -78,7 +84,7 @@ final class BrowserModel: Identifiable {
             lastRemotePath = bookmark.remotePath
         }
         if let bookmark, let site = app.servers.site(id: bookmark.leftServerID) {
-            let peer = BrowserModel(app: app, openMac: false)
+            let peer = BrowserModel(app: app, openMac: false, undo: undo)
             peer.lastSite = site
             peer.lastRemotePath = bookmark.leftRemotePath
             leftServer = peer
@@ -93,6 +99,7 @@ final class BrowserModel: Identifiable {
             guard !disposed else { await conn.close(); return }
             let pane = PaneModel(app: app, connection: conn, startPath: pendingLocalPath)
             pendingLocalPath = nil
+            pane.history = undo
             macPane = pane
             pane.refresh()
         } catch {
@@ -190,6 +197,8 @@ final class BrowserModel: Identifiable {
         guard let pane = remote else { return }
         lastRemotePath = pane.path
         remote = nil
+        // Steps on a server that is only out of reach stay.
+        if !pane.isLocal { undo.forget(pane.site.address) }
         secret = nil
         activeSide = .local
         Task { await pane.connection.close() }
@@ -200,6 +209,7 @@ final class BrowserModel: Identifiable {
     /// Notices a dropped connection: from a failed operation, or (SFTP) the moment the server hangs up.
     private func watch(_ pane: PaneModel) {
         pane.secret = secret
+        pane.history = undo
         pane.onConnectionLost = { [weak self, weak pane] in
             guard let self, let pane, self.remote === pane else { return }
             self.connectionLost()
@@ -321,15 +331,23 @@ final class BrowserModel: Identifiable {
         app.transfers.download(items, to: folder, from: remote.site, secret: secret)
     }
 
+    /// Copies or moves files on this Mac into a folder of a pane that shows it.
+    func place(_ paths: [String], in folder: String, moving: Bool, on pane: PaneModel) async throws {
+        let stayed = try await app.workspace.place(paths, in: folder, moving: moving)
+        pane.refresh()
+        guard moving else { return }
+        await pane.remember("Move", moved: stayed ? paths.map { ($0, FilePath.joined(folder, FilePath.leaf(of: $0))) } : nil)
+    }
+
     private func copyLocal(_ paths: [String], to pane: PaneModel, folder: String? = nil) {
         let target = folder ?? pane.path
         Task {
-            do { try await app.workspace.place(paths, in: target, moving: false); pane.refresh() }
+            do { try await place(paths, in: target, moving: false, on: pane) }
             catch { app.toasts.show(.danger, "Copy failed", describe(error)) }
         }
     }
 
-    private func copyFromServer(_ items: [FileEntry], source: BrowserModel, destination: PaneModel, folder: String? = nil) {
+    func copyFromServer(_ items: [FileEntry], source: BrowserModel, destination: PaneModel, folder: String? = nil) {
         guard let origin = source.remote else { return }
         let path = folder ?? destination.path
         if destination.isLocal {
@@ -426,7 +444,7 @@ final class BrowserModel: Identifiable {
         if side == .local, let leftServer { leftServer.drop(files, on: .remote, into: folder, effect: effect); return }
         if side == .remote, let remote, remote.isLocal, case .here(let paths, _) = files {
             Task {
-                do { try await app.workspace.place(paths, in: folder, moving: effect == .move); remote.refresh() }
+                do { try await place(paths, in: folder, moving: effect == .move, on: remote) }
                 catch { app.toasts.show(.danger, "Copy failed", describe(error)) }
             }
             return
@@ -436,13 +454,10 @@ final class BrowserModel: Identifiable {
             guard let remote else { return }
             app.transfers.upload(paths, to: folder, on: remote.site, secret: secret)
         case (.here(let paths, _), .local):
+            guard let local else { return }
             Task {
-                do {
-                    try await app.workspace.place(paths, in: folder, moving: effect == .move)
-                    local?.refresh()
-                } catch {
-                    local?.error = describe(error)
-                }
+                do { try await place(paths, in: folder, moving: effect == .move, on: local) }
+                catch { local.error = describe(error) }
             }
         case (.onServer(let items, let from), .local):
             if let local { copyFromServer(items, source: from, destination: local, folder: folder) }

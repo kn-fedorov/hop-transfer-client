@@ -492,6 +492,11 @@ void uniffi_hop_core_fn_free_connection(uint64_t handle, RustCallStatus *_Nonnul
 uint64_t uniffi_hop_core_fn_method_connection_close(uint64_t ptr
 );
 #endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_HOP_CORE_FN_METHOD_CONNECTION_CONTENTS
+#define UNIFFI_FFIDEF_UNIFFI_HOP_CORE_FN_METHOD_CONNECTION_CONTENTS
+uint64_t uniffi_hop_core_fn_method_connection_contents(uint64_t ptr, RustBuffer entry
+);
+#endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_HOP_CORE_FN_METHOD_CONNECTION_CREATE_FILE
 #define UNIFFI_FFIDEF_UNIFFI_HOP_CORE_FN_METHOD_CONNECTION_CREATE_FILE
 uint64_t uniffi_hop_core_fn_method_connection_create_file(uint64_t ptr, RustBuffer parent, RustBuffer name
@@ -547,6 +552,16 @@ int8_t uniffi_hop_core_fn_method_connection_moves_slowly(uint64_t ptr, RustBuffe
 uint64_t uniffi_hop_core_fn_method_connection_plan_sync(uint64_t ptr, RustBuffer local_root, RustBuffer remote_root, RustBuffer options
 );
 #endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_HOP_CORE_FN_METHOD_CONNECTION_PUT_BACK
+#define UNIFFI_FFIDEF_UNIFFI_HOP_CORE_FN_METHOD_CONNECTION_PUT_BACK
+uint64_t uniffi_hop_core_fn_method_connection_put_back(uint64_t ptr, RustBuffer items
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_HOP_CORE_FN_METHOD_CONNECTION_REMOVE_UNTOUCHED
+#define UNIFFI_FFIDEF_UNIFFI_HOP_CORE_FN_METHOD_CONNECTION_REMOVE_UNTOUCHED
+uint64_t uniffi_hop_core_fn_method_connection_remove_untouched(uint64_t ptr, RustBuffer made
+);
+#endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_HOP_CORE_FN_METHOD_CONNECTION_RENAME
 #define UNIFFI_FFIDEF_UNIFFI_HOP_CORE_FN_METHOD_CONNECTION_RENAME
 uint64_t uniffi_hop_core_fn_method_connection_rename(uint64_t ptr, RustBuffer entry, RustBuffer new_name
@@ -595,6 +610,11 @@ void uniffi_hop_core_fn_method_transferqueue_cancel(uint64_t ptr, uint64_t id, R
 #ifndef UNIFFI_FFIDEF_UNIFFI_HOP_CORE_FN_METHOD_TRANSFERQUEUE_CANCEL_ALL
 #define UNIFFI_FFIDEF_UNIFFI_HOP_CORE_FN_METHOD_TRANSFERQUEUE_CANCEL_ALL
 void uniffi_hop_core_fn_method_transferqueue_cancel_all(uint64_t ptr, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_HOP_CORE_FN_METHOD_TRANSFERQUEUE_COPY_INTO
+#define UNIFFI_FFIDEF_UNIFFI_HOP_CORE_FN_METHOD_TRANSFERQUEUE_COPY_INTO
+uint64_t uniffi_hop_core_fn_method_transferqueue_copy_into(uint64_t ptr, RustBuffer site, RustBuffer secret, RustBuffer entry, RustBuffer folder, RustCallStatus *_Nonnull out_status
 );
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_HOP_CORE_FN_METHOD_TRANSFERQUEUE_DOWNLOAD
@@ -1331,6 +1351,12 @@ uint16_t uniffi_hop_core_checksum_method_connection_close(void
     
 );
 #endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_HOP_CORE_CHECKSUM_METHOD_CONNECTION_CONTENTS
+#define UNIFFI_FFIDEF_UNIFFI_HOP_CORE_CHECKSUM_METHOD_CONNECTION_CONTENTS
+uint16_t uniffi_hop_core_checksum_method_connection_contents(void
+    
+);
+#endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_HOP_CORE_CHECKSUM_METHOD_CONNECTION_CREATE_FILE
 #define UNIFFI_FFIDEF_UNIFFI_HOP_CORE_CHECKSUM_METHOD_CONNECTION_CREATE_FILE
 uint16_t uniffi_hop_core_checksum_method_connection_create_file(void
@@ -1397,6 +1423,18 @@ uint16_t uniffi_hop_core_checksum_method_connection_plan_sync(void
     
 );
 #endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_HOP_CORE_CHECKSUM_METHOD_CONNECTION_PUT_BACK
+#define UNIFFI_FFIDEF_UNIFFI_HOP_CORE_CHECKSUM_METHOD_CONNECTION_PUT_BACK
+uint16_t uniffi_hop_core_checksum_method_connection_put_back(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_HOP_CORE_CHECKSUM_METHOD_CONNECTION_REMOVE_UNTOUCHED
+#define UNIFFI_FFIDEF_UNIFFI_HOP_CORE_CHECKSUM_METHOD_CONNECTION_REMOVE_UNTOUCHED
+uint16_t uniffi_hop_core_checksum_method_connection_remove_untouched(void
+    
+);
+#endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_HOP_CORE_CHECKSUM_METHOD_CONNECTION_RENAME
 #define UNIFFI_FFIDEF_UNIFFI_HOP_CORE_CHECKSUM_METHOD_CONNECTION_RENAME
 uint16_t uniffi_hop_core_checksum_method_connection_rename(void
@@ -1436,6 +1474,12 @@ uint16_t uniffi_hop_core_checksum_method_transferqueue_cancel(void
 #ifndef UNIFFI_FFIDEF_UNIFFI_HOP_CORE_CHECKSUM_METHOD_TRANSFERQUEUE_CANCEL_ALL
 #define UNIFFI_FFIDEF_UNIFFI_HOP_CORE_CHECKSUM_METHOD_TRANSFERQUEUE_CANCEL_ALL
 uint16_t uniffi_hop_core_checksum_method_transferqueue_cancel_all(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_HOP_CORE_CHECKSUM_METHOD_TRANSFERQUEUE_COPY_INTO
+#define UNIFFI_FFIDEF_UNIFFI_HOP_CORE_CHECKSUM_METHOD_TRANSFERQUEUE_COPY_INTO
+uint16_t uniffi_hop_core_checksum_method_transferqueue_copy_into(void
     
 );
 #endif

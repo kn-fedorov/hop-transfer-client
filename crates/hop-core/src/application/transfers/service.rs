@@ -160,7 +160,12 @@ impl TransferService {
     /// Makes a copy of a file or folder next to it. A copy that fails or is stopped is deleted
     /// again; until it is finished its name says that it isn't.
     pub fn duplicate(&self, site: Site, secret: Option<String>, entry: FileEntry) -> u64 {
-        self.add(site, secret, Job::Duplicate { entry })
+        self.add(site, secret, Job::Duplicate { entry, folder: None })
+    }
+
+    /// The same into another folder of the server. The copy keeps its name if that is free there.
+    pub fn copy_into(&self, site: Site, secret: Option<String>, entry: FileEntry, folder: String) -> u64 {
+        self.add(site, secret, Job::Duplicate { entry, folder: Some(folder) })
     }
 
     pub fn cancel(&self, id: u64) {
@@ -307,7 +312,7 @@ impl TransferService {
             if result == Err(HopError::Cancelled) {
                 tracker.remove_local_partials();
             }
-            if let (Err(e), Job::Duplicate { entry }) = (&result, left.job.as_ref()) {
+            if let (Err(e), Job::Duplicate { entry, .. }) = (&result, left.job.as_ref()) {
                 if let Err(message) = take_back(&pool, &left, entry, &tracker, e).await {
                     result = Err(HopError::remote(message));
                 }
@@ -526,9 +531,9 @@ impl Run {
             Job::Download { entry, local_dir } => download::run(&lanes, entry, local_dir, &self.t).await,
             Job::Sync { plan, .. } => sync::run(&lanes, plan, &self.t).await,
             Job::Move { entry, to } => moving::run(&lanes, entry, to, &self.t).await,
-            Job::Duplicate { entry } => {
+            Job::Duplicate { entry, folder } => {
                 let reserve = |to: &str| self.take_place(to).map(|p| self.kept.lock().unwrap().push(p)).is_some();
-                duplicate::run(&lanes, entry, &self.t, &reserve).await
+                duplicate::run(&lanes, entry, folder.as_deref(), &self.t, &reserve).await
             }
             Job::Edited { local, opened } => edited::run(fs.as_ref(), local, opened, &self.t).await,
         };

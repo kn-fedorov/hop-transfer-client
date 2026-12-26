@@ -376,7 +376,7 @@ struct ScreenTests {
         let progress = TransferUpdate(id: 1, name: "Images", destination: "/home/www", host: "Studio",
                                       direction: .upload, state: .running, bytesDone: 12_500_000, bytesTotal: 26_000_000,
                                       filesDone: 3, filesTotal: 8, bytesPerSecond: 2_400_000,
-                                      currentFile: "harbour.jpg", nextFiles: ["morning.jpg", "shore.jpg"])
+                                      currentFile: "harbour.jpg", nextFiles: ["morning.jpg", "shore.jpg"], whole: true)
         t.app.transfers.apply(progress)
         w.browser.local?.filter = ""
         try await Self.draw("activity", MainWindow(window: w).environment(w), t, width: 1376, height: 760)

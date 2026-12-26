@@ -295,6 +295,7 @@ struct PaneView: View {
     @ViewBuilder
     private func menu(for items: [FileEntry]) -> some View {
         if items.isEmpty {
+            pasteButton
             Button { pane.newFolderRequest += 1 } label: { Label("New Folder", systemImage: "folder.badge.plus") }
             Button { pane.newFileRequest += 1 } label: { Label("New File", systemImage: "doc.badge.plus") }
             Button { pane.refresh() } label: { Label("Refresh", systemImage: "arrow.clockwise") }
@@ -324,6 +325,9 @@ struct PaneView: View {
                     Button { downloadTo(items) } label: { Label("Download to…", systemImage: "arrow.down.to.line") }
                 }
             }
+            Divider()
+            Button { browser.copy(items, on: side) } label: { Label("Copy", systemImage: "doc.on.doc") }
+            pasteButton
             Divider()
             Button { window.showInfo() } label: { Label("Get Info", systemImage: "info.circle") }
             if !pane.isLocal, items.count == 1 {
@@ -365,6 +369,11 @@ struct PaneView: View {
                 Label(pane.isLocal ? "Move to Trash" : "Delete from \(pane.site.displayName)…", systemImage: "trash")
             }
         }
+    }
+
+    private var pasteButton: some View {
+        Button { Task { await browser.paste(on: side) } } label: { Label("Paste", systemImage: "doc.on.clipboard") }
+            .disabled(!browser.canPaste(on: side))
     }
 
     @ViewBuilder

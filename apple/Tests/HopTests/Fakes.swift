@@ -12,9 +12,9 @@ func server(_ id: String, protocol p: TransferProtocol = .sftp, port: UInt16 = 2
     Site(id: id, name: id, protocol: p, host: "\(id).test", port: port, username: "me", auth: auth, remotePath: "", localPath: "", folder: folder, region: "")
 }
 
-func transfer(_ id: UInt64, _ state: TransferState, _ direction: TransferDirection = .upload, file: String = "", name: String = "t") -> TransferUpdate {
+func transfer(_ id: UInt64, _ state: TransferState, _ direction: TransferDirection = .upload, file: String = "", name: String = "t", whole: Bool = true) -> TransferUpdate {
     TransferUpdate(id: id, name: name, destination: "/srv/www", host: "h.test", direction: direction, state: state, bytesDone: 0, bytesTotal: 10,
-                   filesDone: 1, filesTotal: 2, bytesPerSecond: 0, currentFile: file, nextFiles: [])
+                   filesDone: 1, filesTotal: 2, bytesPerSecond: 0, currentFile: file, nextFiles: [], whole: whole)
 }
 
 /// Waits for something the models do in the background.
@@ -74,6 +74,16 @@ final class FakeConnection: ConnectionProtocol, @unchecked Sendable {
         try note("list \(path)")
         guard let f = folders[path] else { throw HopError.Remote(message: "no \(path)") }
         return f
+    }
+    func putBack(items: [PutBack]) async throws { try note("back \(items.map { "\($0.left.path) to \($0.to)" })") }
+    func removeUntouched(made: FileEntry) async throws { try note("remove \(made.path)") }
+    /// What is in an item, by its path; else just the item. One list per call while there are more.
+    @Locked var inItems: [String: [[FileEntry]]] = [:]
+    func contents(entry: FileEntry) async throws -> [FileEntry] {
+        try note("contents \(entry.path)")
+        guard let lists = inItems[entry.path], let first = lists.first else { return [entry] }
+        if lists.count > 1 { inItems[entry.path] = Array(lists.dropFirst()) }
+        return first
     }
     func planSync(localRoot: String, remoteRoot: String, options: SyncOptions) async throws -> SyncPlan {
         try note("plan \(localRoot) \(remoteRoot)")
@@ -177,6 +187,10 @@ final class FakeQueue: TransferQueueProtocol, @unchecked Sendable {
     }
     func duplicate(site: Site, secret: String?, entry: FileEntry) -> UInt64 {
         calls.append("duplicate \(entry.path) \(secret ?? "-")")
+        return id()
+    }
+    func copyInto(site: Site, secret: String?, entry: FileEntry, folder: String) -> UInt64 {
+        calls.append("copy \(entry.path) into \(folder) \(secret ?? "-")")
         return id()
     }
     func uploadEdited(site: Site, secret: String?, localPath: String, opened: FileEntry) -> UInt64 {
@@ -364,10 +378,19 @@ final class FakeWorkspace: Workspace {
         MainActor.assumeIsolated { closed?() }
     }
     func makeReadOnly(_ path: String) { calls.append("readonly \(path)") }
-    func trash(_ paths: [String]) throws { calls.append("trash \(paths)"); if let trashError { throw trashError } }
-    func place(_ paths: [String], in folder: String, moving: Bool) async throws {
+    /// Where trashed files go; nil when macOS doesn't say.
+    var trashFolder: String? = "/trash"
+    func trash(_ path: String) throws -> String? {
+        calls.append("trash \(path)")
+        if let trashError { throw trashError }
+        return trashFolder.map { FilePath.joined($0, FilePath.leaf(of: path)) }
+    }
+    /// Whether what is placed stays on its disk.
+    var oneDisk = true
+    func place(_ paths: [String], in folder: String, moving: Bool) async throws -> Bool {
         calls.append("\(moving ? "move" : "copy") \(paths) to \(folder)")
         if let trashError { throw trashError }
+        return oneDisk
     }
     func move(_ path: String, to target: String) async throws { calls.append("move \(path) to \(target)") }
     /// Full Disk Access as the test wants it; nil for unknown.
@@ -390,6 +413,18 @@ final class FakeWorkspace: Workspace {
         return "/opened/\(folders)"
     }
     func discardCopy(_ path: String) { calls.append("discard \(path)") }
+}
+
+@MainActor
+final class FakeClipboard: FileClipboard {
+    var files: [String] = []
+    var text: String?
+    nonisolated init() {}
+    func hasFiles() -> Bool { !files.isEmpty || text != nil }
+    func paths() -> [String] { files }
+    func mark() -> String? { text }
+    func copy(_ paths: [String]) { (files, text) = (paths, nil) }
+    func copy(mark: String) { (files, text) = ([], mark) }
 }
 
 /// Copies as a table: the test "saves" one by giving it another version.
@@ -432,7 +467,7 @@ final class FakeNetwork: Hop.Network {
 struct TestApp {
     let connector = FakeConnector(), queue = FakeQueue(), store = FakeServers(), secrets = FakeSecrets(), keys = FakeKeys()
     let rules = FakeRules(), tags = FakeTags(), preferences = FakePreferences(), workspace = FakeWorkspace(), notifier = FakeNotifier(), log = FakeLog()
-    let network = FakeNetwork(), copies: FakeCopies
+    let network = FakeNetwork(), copies: FakeCopies, clipboard = FakeClipboard()
     let passcode = FakePasscode(), fingerprint = FakeFingerprint(), presence = FakePresence(), data = FakeData(), installation = FakeInstallation()
     let app: AppModel
 
@@ -450,7 +485,7 @@ struct TestApp {
         opened.settling = .milliseconds(5)
         app = AppModel(servers: servers, transfers: transfers, opened: opened,
                        keys: KeyLibrary(store: keys), rules: RuleLibrary(store: rules), tags: TagLibrary(files: tags), log: log,
-                       prompts: Prompts(), toasts: toasts, preferences: preferences, workspace: workspace, connector: connector, network: network,
+                       prompts: Prompts(), toasts: toasts, preferences: preferences, workspace: workspace, clipboard: clipboard, connector: connector, network: network,
                        lock: AppLock(store: passcode, fingerprint: fingerprint, presence: presence, preferences: preferences), savedData: data, installation: installation)
         data.wipe = { [store, secrets, keys, passcode] in
             store.saved = []

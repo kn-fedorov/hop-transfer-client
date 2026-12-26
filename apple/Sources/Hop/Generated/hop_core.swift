@@ -601,6 +601,11 @@ public protocol ConnectionProtocol: AnyObject, Sendable {
     func close() async 
     
     /**
+     * The item and everything in it. Fails rather than leave something out.
+     */
+    func contents(entry: FileEntry) async throws  -> [FileEntry]
+    
+    /**
      * Makes an empty file, never in the place of something else. Returns its path.
      */
     func createFile(parent: String, name: String) async throws  -> String
@@ -648,6 +653,16 @@ public protocol ConnectionProtocol: AnyObject, Sendable {
      * Compares `local_root` on this Mac with `remote_root` here and lists what a sync would do.
      */
     func planSync(localRoot: String, remoteRoot: String, options: SyncOptions) async throws  -> SyncPlan
+    
+    /**
+     * Undoes moves and renames, the latest one first, if nothing has changed since.
+     */
+    func putBack(items: [PutBack]) async throws 
+    
+    /**
+     * Deletes a file or folder Hop has just made, only while it is still empty and unchanged.
+     */
+    func removeUntouched(made: FileEntry) async throws 
     
     func rename(entry: FileEntry, newName: String) async throws 
     
@@ -741,6 +756,26 @@ open func close()async   {
             liftFunc: { $0 },
             errorHandler: nil
             
+        )
+}
+    
+    /**
+     * The item and everything in it. Fails rather than leave something out.
+     */
+open func contents(entry: FileEntry)async throws  -> [FileEntry]  {
+    return
+        try  await uniffiRustCallAsync(
+            rustFutureFunc: {
+                uniffi_hop_core_fn_method_connection_contents(
+                    self.uniffiCloneHandle(),
+                    FfiConverterTypeFileEntry_lower(entry)
+                )
+            },
+            pollFunc: ffi_hop_core_rust_future_poll_rust_buffer,
+            completeFunc: ffi_hop_core_rust_future_complete_rust_buffer,
+            freeFunc: ffi_hop_core_rust_future_free_rust_buffer,
+            liftFunc: FfiConverterSequenceTypeFileEntry.lift,
+            errorHandler: FfiConverterTypeHopError_lift
         )
 }
     
@@ -919,6 +954,46 @@ open func planSync(localRoot: String, remoteRoot: String, options: SyncOptions)a
             completeFunc: ffi_hop_core_rust_future_complete_rust_buffer,
             freeFunc: ffi_hop_core_rust_future_free_rust_buffer,
             liftFunc: FfiConverterTypeSyncPlan_lift,
+            errorHandler: FfiConverterTypeHopError_lift
+        )
+}
+    
+    /**
+     * Undoes moves and renames, the latest one first, if nothing has changed since.
+     */
+open func putBack(items: [PutBack])async throws   {
+    return
+        try  await uniffiRustCallAsync(
+            rustFutureFunc: {
+                uniffi_hop_core_fn_method_connection_put_back(
+                    self.uniffiCloneHandle(),
+                    FfiConverterSequenceTypePutBack.lower(items)
+                )
+            },
+            pollFunc: ffi_hop_core_rust_future_poll_void,
+            completeFunc: ffi_hop_core_rust_future_complete_void,
+            freeFunc: ffi_hop_core_rust_future_free_void,
+            liftFunc: { $0 },
+            errorHandler: FfiConverterTypeHopError_lift
+        )
+}
+    
+    /**
+     * Deletes a file or folder Hop has just made, only while it is still empty and unchanged.
+     */
+open func removeUntouched(made: FileEntry)async throws   {
+    return
+        try  await uniffiRustCallAsync(
+            rustFutureFunc: {
+                uniffi_hop_core_fn_method_connection_remove_untouched(
+                    self.uniffiCloneHandle(),
+                    FfiConverterTypeFileEntry_lower(made)
+                )
+            },
+            pollFunc: ffi_hop_core_rust_future_poll_void,
+            completeFunc: ffi_hop_core_rust_future_complete_void,
+            freeFunc: ffi_hop_core_rust_future_free_void,
+            liftFunc: { $0 },
             errorHandler: FfiConverterTypeHopError_lift
         )
 }
@@ -2191,6 +2266,11 @@ public protocol TransferQueueProtocol: AnyObject, Sendable {
     func cancelAll() 
     
     /**
+     * The same into another folder of the server. Never replaces anything.
+     */
+    func copyInto(site: Site, secret: String?, entry: FileEntry, folder: String)  -> UInt64
+    
+    /**
      * Downloads remote files or folders into the local folder `local_dir`. Returns one id per item.
      */
     func download(site: Site, secret: String?, entries: [FileEntry], localDir: String)  -> [UInt64]
@@ -2354,6 +2434,21 @@ open func cancelAll()  {try! rustCall() {
             self.uniffiCloneHandle(),$0
     )
 }
+}
+    
+    /**
+     * The same into another folder of the server. Never replaces anything.
+     */
+open func copyInto(site: Site, secret: String?, entry: FileEntry, folder: String) -> UInt64  {
+    return try!  FfiConverterUInt64.lift(try! rustCall() {
+    uniffi_hop_core_fn_method_transferqueue_copy_into(
+            self.uniffiCloneHandle(),
+        FfiConverterTypeSite_lower(site),
+        FfiConverterOptionString.lower(secret),
+        FfiConverterTypeFileEntry_lower(entry),
+        FfiConverterString.lower(folder),$0
+    )
+})
 }
     
     /**
@@ -3270,6 +3365,63 @@ public func FfiConverterTypePermissionsInside_lower(_ value: PermissionsInside) 
 
 
 /**
+ * One step back: what was moved or renamed, as it was right after that, and where it came from.
+ */
+public struct PutBack: Equatable, Hashable {
+    public var left: FileEntry
+    public var to: String
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(left: FileEntry, to: String) {
+        self.left = left
+        self.to = to
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension PutBack: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypePutBack: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> PutBack {
+        return
+            try PutBack(
+                left: FfiConverterTypeFileEntry.read(from: &buf), 
+                to: FfiConverterString.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: PutBack, into buf: inout [UInt8]) {
+        FfiConverterTypeFileEntry.write(value.left, into: &buf)
+        FfiConverterString.write(value.to, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypePutBack_lift(_ buf: RustBuffer) throws -> PutBack {
+    return try FfiConverterTypePutBack.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypePutBack_lower(_ value: PutBack) -> RustBuffer {
+    return FfiConverterTypePutBack.lower(value)
+}
+
+
+/**
  * A saved connection. Secrets are never part of it: see `SecretVault`.
  */
 public struct Site: Equatable, Hashable {
@@ -3918,6 +4070,10 @@ public struct TransferUpdate: Equatable, Hashable {
      * The next few files after it, for the per-file list in the UI.
      */
     public var nextFiles: [String]
+    /**
+     * False once something was left out or got another name, because of a clash or a rule.
+     */
+    public var whole: Bool
 
     // Default memberwise initializers are never public by default, so we
     // declare one manually.
@@ -3933,7 +4089,10 @@ public struct TransferUpdate: Equatable, Hashable {
          */currentFile: String, 
         /**
          * The next few files after it, for the per-file list in the UI.
-         */nextFiles: [String]) {
+         */nextFiles: [String], 
+        /**
+         * False once something was left out or got another name, because of a clash or a rule.
+         */whole: Bool) {
         self.id = id
         self.name = name
         self.destination = destination
@@ -3947,6 +4106,7 @@ public struct TransferUpdate: Equatable, Hashable {
         self.bytesPerSecond = bytesPerSecond
         self.currentFile = currentFile
         self.nextFiles = nextFiles
+        self.whole = whole
     }
 
     
@@ -3977,7 +4137,8 @@ public struct FfiConverterTypeTransferUpdate: FfiConverterRustBuffer {
                 filesTotal: FfiConverterUInt64.read(from: &buf), 
                 bytesPerSecond: FfiConverterDouble.read(from: &buf), 
                 currentFile: FfiConverterString.read(from: &buf), 
-                nextFiles: FfiConverterSequenceString.read(from: &buf)
+                nextFiles: FfiConverterSequenceString.read(from: &buf), 
+                whole: FfiConverterBool.read(from: &buf)
         )
     }
 
@@ -3995,6 +4156,7 @@ public struct FfiConverterTypeTransferUpdate: FfiConverterRustBuffer {
         FfiConverterDouble.write(value.bytesPerSecond, into: &buf)
         FfiConverterString.write(value.currentFile, into: &buf)
         FfiConverterSequenceString.write(value.nextFiles, into: &buf)
+        FfiConverterBool.write(value.whole, into: &buf)
     }
 }
 
@@ -5107,7 +5269,7 @@ public enum TransferDirection: Equatable, Hashable {
      */
     case move
     /**
-     * A copy next to the original.
+     * A copy on the same server, next to the original or in another folder.
      */
     case duplicate
 
@@ -5664,6 +5826,31 @@ fileprivate struct FfiConverterSequenceTypeModeRule: FfiConverterRustBuffer {
         seq.reserveCapacity(Int(len))
         for _ in 0 ..< len {
             seq.append(try FfiConverterTypeModeRule.read(from: &buf))
+        }
+        return seq
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+fileprivate struct FfiConverterSequenceTypePutBack: FfiConverterRustBuffer {
+    typealias SwiftType = [PutBack]
+
+    public static func write(_ value: [PutBack], into buf: inout [UInt8]) {
+        let len = Int32(value.count)
+        writeInt(&buf, len)
+        for item in value {
+            FfiConverterTypePutBack.write(item, into: &buf)
+        }
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> [PutBack] {
+        let len: Int32 = try readInt(&buf)
+        var seq = [PutBack]()
+        seq.reserveCapacity(Int(len))
+        for _ in 0 ..< len {
+            seq.append(try FfiConverterTypePutBack.read(from: &buf))
         }
         return seq
     }
@@ -6268,6 +6455,9 @@ private let initializationResult: InitializationResult = {
     if (uniffi_hop_core_checksum_method_connection_close() != 3038) {
         return InitializationResult.apiChecksumMismatch
     }
+    if (uniffi_hop_core_checksum_method_connection_contents() != 17145) {
+        return InitializationResult.apiChecksumMismatch
+    }
     if (uniffi_hop_core_checksum_method_connection_create_file() != 17662) {
         return InitializationResult.apiChecksumMismatch
     }
@@ -6301,6 +6491,12 @@ private let initializationResult: InitializationResult = {
     if (uniffi_hop_core_checksum_method_connection_plan_sync() != 27551) {
         return InitializationResult.apiChecksumMismatch
     }
+    if (uniffi_hop_core_checksum_method_connection_put_back() != 27675) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_hop_core_checksum_method_connection_remove_untouched() != 28815) {
+        return InitializationResult.apiChecksumMismatch
+    }
     if (uniffi_hop_core_checksum_method_connection_rename() != 12251) {
         return InitializationResult.apiChecksumMismatch
     }
@@ -6320,6 +6516,9 @@ private let initializationResult: InitializationResult = {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_hop_core_checksum_method_transferqueue_cancel_all() != 49596) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_hop_core_checksum_method_transferqueue_copy_into() != 19634) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_hop_core_checksum_method_transferqueue_download() != 11550) {

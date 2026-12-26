@@ -115,7 +115,28 @@ doesn't know that it replaces something.
 `TransferQueue.duplicate` (`application/transfers/duplicate.rs`) makes "site 2 (unfinished)" and
 renames it to "site 2" when all of it is there. S3 can't rename, so its objects get their real names at
 once. A copy that fails or is stopped is deleted by `clean_up` before the transfer ends; if that fails,
-the message says what is left. `onSaved` tells the app the copy's name.
+the message says what is left. `onSaved` tells the app the copy's name. `copyInto` is the same into
+another folder, for pasting.
+
+### Copy and paste
+
+The list's table answers `copy:`, `paste:`, `moveItemsHere:` and `undo:` itself, so whatever else has the
+keyboard, such as a text field, keeps its own. Files on this Mac go on the clipboard as file URLs. For
+server files the clipboard gets a random mark, and `CopiedFiles` keeps what it stands for in memory.
+`Pasting.swift` compares `Site.address` before it uses them.
+
+Moving between two places (`moveAcross`) deletes originals, so it does so only when
+
+1. the transfer ended with `whole`: nothing was left out or renamed because of a rule or a clash
+2. `Connection.contents` finds everything in the copy, in the same sizes
+3. the originals are listed the same as before the transfer
+
+### Undo
+
+`UndoHistory` keeps a tab's steps in memory, each with a `stat` of the item right after the change. The
+engine compares that with what is there now, in `putBack` and `removeUntouched`
+(`application/file_commands.rs`). A step whose `stat` failed can't be checked, so it isn't offered.
+Servers have no way to check and rename in one go, so a change in the moment between the two isn't noticed.
 
 ### Moving from Drift
 

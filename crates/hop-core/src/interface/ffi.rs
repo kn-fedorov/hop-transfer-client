@@ -16,7 +16,7 @@ use crate::domain::app_data::DataKind;
 use crate::domain::connection::ConnectionSettings;
 use crate::domain::drift::{DriftSettings, MoveOutcome};
 use crate::domain::error::{HopError, Result};
-use crate::domain::file::FileEntry;
+use crate::domain::file::{FileEntry, PutBack};
 use crate::domain::host_key::HostKeyVerifier;
 use crate::domain::passcode::{PasscodeAnswer, PasscodeRules};
 use crate::domain::site::{Site, TransferProtocol};
@@ -305,6 +305,24 @@ impl Connection {
         on_runtime(async move { c.set_permissions_inside(&folder, to, watcher.as_ref()).await }).await
     }
 
+    /// Undoes moves and renames, the latest one first, if nothing has changed since.
+    pub async fn put_back(&self, items: Vec<PutBack>) -> Result<()> {
+        let c = self.commands.clone();
+        on_runtime(async move { c.put_back(&items).await }).await
+    }
+
+    /// Deletes a file or folder Hop has just made, only while it is still empty and unchanged.
+    pub async fn remove_untouched(&self, made: FileEntry) -> Result<()> {
+        let c = self.commands.clone();
+        on_runtime(async move { c.remove_untouched(&made).await }).await
+    }
+
+    /// The item and everything in it. Fails rather than leave something out.
+    pub async fn contents(&self, entry: FileEntry) -> Result<Vec<FileEntry>> {
+        let c = self.commands.clone();
+        on_runtime(async move { c.contents(&entry).await }).await
+    }
+
     /// Makes a copy next to the original, named like "index 2.html". Returns its path.
     /// For small files; `TransferQueue.duplicate` does folders and anything large.
     pub async fn duplicate(&self, entry: FileEntry) -> Result<String> {
@@ -385,6 +403,11 @@ impl TransferQueue {
     /// is deleted again. `TransferObserver.on_saved` tells what it is called.
     pub fn duplicate(&self, site: Site, secret: Option<String>, entry: FileEntry) -> u64 {
         self.service.duplicate(site, secret, entry)
+    }
+
+    /// The same into another folder of the server. Never replaces anything.
+    pub fn copy_into(&self, site: Site, secret: Option<String>, entry: FileEntry, folder: String) -> u64 {
+        self.service.copy_into(site, secret, entry, folder)
     }
 
     /// Moves or renames `entry` to the path `to` on its server by copying it there, checking the

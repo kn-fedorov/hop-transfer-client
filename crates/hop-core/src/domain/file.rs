@@ -23,6 +23,13 @@ pub struct FileEntry {
     pub permissions: Option<u32>,
 }
 
+/// One step back: what was moved or renamed, as it was right after that, and where it came from.
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct PutBack {
+    pub left: FileEntry,
+    pub to: String,
+}
+
 impl FileEntry {
     pub fn new(dir: &str, name: &str) -> Self {
         FileEntry {

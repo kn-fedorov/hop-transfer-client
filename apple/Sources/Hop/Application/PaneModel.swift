@@ -37,6 +37,8 @@ final class PaneModel {
 
     /// What the server was opened with, for work that goes through the transfer list.
     @ObservationIgnored var secret: String?
+    /// Where steps that can be taken back are noted.
+    @ObservationIgnored var history: UndoHistory?
     /// Called when an operation fails because the server went away.
     @ObservationIgnored var onConnectionLost: (() -> Void)?
 
@@ -193,26 +195,55 @@ final class PaneModel {
     // MARK: File operations
 
     func createFolder(named name: String) async {
-        await create { try await $0.createFolder(parent: $1, name: name) }
+        await create("New Folder") { try await $0.createFolder(parent: $1, name: name) }
     }
 
     /// An empty file. It never replaces one.
     func createFile(named name: String) async {
-        await create { try await $0.createFile(parent: $1, name: name) }
+        await create("New File") { try await $0.createFile(parent: $1, name: name) }
     }
 
-    private func create(_ make: (ConnectionProtocol, String) async throws -> String) async {
+    private func create(_ what: String, _ make: (ConnectionProtocol, String) async throws -> String) async {
         pendingChanges += 1
         defer { pendingChanges -= 1 }
         do {
             let created = try await make(connection, path)
             refresh()
             selection = [created]
+            if history != nil, let made = try? await connection.stat(path: created) { note(what, .remove(made)) }
         } catch {
             if error.isConnectionLost { onConnectionLost?() }
             self.error = describe(error)
         }
     }
+
+    // MARK: Undo
+
+    private func note(_ name: String, _ work: UndoStep.Work) { history?.add(UndoStep(name: name, work: work, address: site.address)) }
+
+    /// The way back for something that is at `now`, or nil when nobody says what is there.
+    private func wayBack(from now: String, to before: String) async -> PutBack? {
+        guard history != nil else { return nil }
+        return (try? await connection.stat(path: now)).map { PutBack(left: $0, to: before) }
+    }
+
+    /// Notes moves as one step, in the order they were made. All of them or none can be undone;
+    /// nil stands for one that can't.
+    private func note(_ name: String, _ moves: [PutBack?]) {
+        guard !moves.isEmpty else { return }
+        let known = moves.compactMap { $0 }
+        if known.count == moves.count { note(name, .putBack(known.reversed())) } else { history?.clear() }
+    }
+
+    /// The same for files that were moved on this Mac; nil when they can't simply go back.
+    func remember(_ name: String, moved: [(from: String, to: String)]?) async {
+        guard let moved else { history?.clear(); return }
+        var back: [PutBack?] = []
+        for (from, to) in moved { back.append(await wayBack(from: to, to: from)) }
+        note(name, back)
+    }
+
+    // MARK: Renaming and moving
 
     func rename(_ entry: FileEntry, to name: String) async {
         pendingChanges += 1
@@ -220,6 +251,7 @@ final class PaneModel {
         guard name != entry.name, !name.isEmpty else { return }
         let to = renamed(entry, name)
         if connection.movesSlowly(entry: entry) {
+            history?.clear()
             _ = app.transfers.move(entry, to: to, on: site, secret: secret)
             return
         }
@@ -227,7 +259,9 @@ final class PaneModel {
             try await connection.rename(entry: entry, newName: name)
             app.opened.moved(entry.path, to: to, on: site)
             refresh()
+            note("Rename", [await wayBack(from: to, to: entry.path)])
         } catch where error.isAboutAccess {
+            history?.clear()
             _ = app.transfers.move(entry, to: to, on: site, secret: secret)
         } catch {
             if error.isConnectionLost { onConnectionLost?() }
@@ -243,22 +277,26 @@ final class PaneModel {
     /// the server long goes through the transfer list. Stops at the first failure.
     func move(_ items: [FileEntry], into folder: String) async {
         // What is inside a folder that moves comes along with it.
-        let items = items.filter { item in !items.contains { $0.isDir && $0.path != item.path && FilePath.contains($0.path, item.path) } }
+        let items = items.topmost
         guard !isLocal, !items.isEmpty else { return }
         if let reason = whyNotMove(items, into: folder) { error = reason; return }
         pendingChanges += 1
         defer { pendingChanges -= 1 }
-        var moved = 0, failure: String?
+        var moved = 0, failure: String?, back: [PutBack?] = []
         for item in items {
             let to = FilePath.joined(folder, FilePath.leaf(of: item.path))
             if connection.movesSlowly(entry: item) {
                 _ = app.transfers.move(item, to: to, on: site, secret: secret)
+                back.append(nil)
                 continue
             }
             do {
-                app.opened.moved(item.path, to: try await connection.moveTo(entry: item, folder: folder), on: site)
+                let now = try await connection.moveTo(entry: item, folder: folder)
+                app.opened.moved(item.path, to: now, on: site)
                 moved += 1
+                back.append(await wayBack(from: now, to: item.path))
             } catch where error.isAboutAccess {
+                back.append(nil)
                 _ = app.transfers.move(item, to: to, on: site, secret: secret)
             } catch {
                 if error.isConnectionLost { onConnectionLost?() }
@@ -266,6 +304,7 @@ final class PaneModel {
                 break
             }
         }
+        note("Move", back)
         if moved > 0 {
             app.toasts.show(.ok, moved == 1 ? "Moved 1 item" : "Moved \(moved) items", "To \(FilePath.leaf(of: folder)) on \(site.displayName)")
         }
@@ -293,16 +332,20 @@ final class PaneModel {
     func renameMany(_ changes: [(FileEntry, String)]) async {
         pendingChanges += 1
         defer { pendingChanges -= 1 }
+        var back: [PutBack?] = []
         for (entry, name) in changes where name != entry.name {
             do {
                 // One after another, as one may take the name another gives up.
                 if connection.movesSlowly(entry: entry) {
+                    back.append(nil)
                     try await app.transfers.finishMove(entry, to: renamed(entry, name), on: site, secret: secret)
                 } else {
                     do {
                         try await connection.rename(entry: entry, newName: name)
                         app.opened.moved(entry.path, to: renamed(entry, name), on: site)
+                        back.append(await wayBack(from: renamed(entry, name), to: entry.path))
                     } catch where error.isAboutAccess {
+                        back.append(nil)
                         try await app.transfers.finishMove(entry, to: renamed(entry, name), on: site, secret: secret)
                     }
                 }
@@ -315,6 +358,7 @@ final class PaneModel {
             }
         }
         refresh()
+        note("Rename", back)
     }
 
     /// From this size a file's copy shows in the transfer list, where it can be stopped.
@@ -326,7 +370,7 @@ final class PaneModel {
         defer { pendingChanges -= 1 }
         var made: [String] = []
         // What is inside a folder that is copied is in its copy.
-        let items = items.filter { item in !items.contains { $0.isDir && $0.path != item.path && FilePath.contains($0.path, item.path) } }
+        let items = items.topmost
         let isSlow = { (e: FileEntry) in e.isDir || e.size >= Self.slowCopy }
         for item in items where isSlow(item) { app.transfers.duplicate(item, on: site, secret: secret) }
         for item in items where !isSlow(item) {
@@ -452,10 +496,16 @@ final class PaneModel {
     func delete(_ items: [FileEntry]) async {
         pendingChanges += 1
         defer { pendingChanges -= 1 }
+        var trashed: [PutBack?] = []
         do {
             if isLocal {
-                try app.workspace.trash(items.map(\.path))
+                for item in items.topmost {
+                    let place = try app.workspace.trash(item.path)
+                    if let place { trashed.append(await wayBack(from: place, to: item.path)) } else { trashed.append(nil) }
+                }
             } else {
+                // Gone for good, even if only some of it.
+                history?.clear()
                 try await connection.delete(entries: items)
             }
         } catch {
@@ -463,5 +513,6 @@ final class PaneModel {
             self.error = describe(error)
         }
         refresh()
+        note("Move to Trash", trashed)
     }
 }

@@ -1,4 +1,4 @@
-//! Makes a copy of a file or folder next to it, all or nothing.
+//! Makes a copy of a file or folder next to it or in another folder, all or nothing.
 //!
 //! The copy is made as "site 2 (unfinished)" and gets its real name once all of it is there.
 //! Storage such as S3 can't rename, so there the objects get their real names at once. Either way
@@ -18,12 +18,15 @@ use crate::domain::{naming, path};
 /// Keeps a path for this transfer. False when another one has it.
 pub type Reserve<'a> = &'a (dyn Fn(&str) -> bool + Send + Sync);
 
-pub async fn run(lanes: &Lanes<'_>, entry: &FileEntry, t: &Arc<Tracker>, reserve: Reserve<'_>) -> Result<()> {
+pub async fn run(lanes: &Lanes<'_>, entry: &FileEntry, folder: Option<&str>, t: &Arc<Tracker>, reserve: Reserve<'_>) -> Result<()> {
     let fs = lanes.fs.as_ref();
+    if folder.is_some_and(|f| entry.is_dir && !entry.is_symlink && path::check_move(&entry.path, &path::join(f, &entry.name)).is_err() && f != path::parent(&entry.path)) {
+        return Err(HopError::remote("A folder can't be copied into itself."));
+    }
     let place = match t.duplicate_place() {
         Some(place) => place,
         None => {
-            let place = free_place(fs, entry, reserve).await?;
+            let place = free_place(fs, entry, folder, reserve).await?;
             t.set_duplicate_place(place.clone());
             place
         }
@@ -39,7 +42,7 @@ pub async fn run(lanes: &Lanes<'_>, entry: &FileEntry, t: &Arc<Tracker>, reserve
     tree(lanes, entry, &place.unfinished, t).await?;
     // Something may have taken the name while this was being copied.
     let to = match fs.stat(&place.to).await {
-        Ok(_) => free_place(fs, entry, reserve).await?.to,
+        Ok(_) => free_place(fs, entry, folder, reserve).await?.to,
         Err(e) if e.may_pass() => return Err(e),
         Err(_) => place.to,
     };
@@ -51,16 +54,17 @@ pub async fn run(lanes: &Lanes<'_>, entry: &FileEntry, t: &Arc<Tracker>, reserve
     announce(fs, &to, t).await
 }
 
-/// A name next to the original that nothing has, and neither has its unfinished form.
-async fn free_place(fs: &dyn FileSystem, entry: &FileEntry, reserve: Reserve<'_>) -> Result<Place> {
-    let dir = path::parent(&entry.path);
+/// A name in the folder, or next to the original, that nothing has, and neither has its unfinished form.
+async fn free_place(fs: &dyn FileSystem, entry: &FileEntry, folder: Option<&str>, reserve: Reserve<'_>) -> Result<Place> {
+    path::validate_name(&entry.name)?;
+    let dir = folder.map_or_else(|| path::parent(&entry.path), str::to_string);
     // Some disks don't tell "A" from "a".
     let names: HashSet<String> = fs.list(&dir).await?.into_iter().map(|e| e.name.to_lowercase()).collect();
     let taken = |c: &str| {
         let c = c.to_lowercase();
         names.contains(&c) || names.contains(&naming::unfinished(&c)) || !reserve(&path::join(&dir, &c))
     };
-    let name = if entry.is_dir { naming::another_folder(&entry.name, &taken) } else { naming::keep_both_name(&entry.name, &taken) };
+    let name = if folder.is_some() && !taken(&entry.name) { entry.name.clone() } else if entry.is_dir { naming::another_folder(&entry.name, &taken) } else { naming::keep_both_name(&entry.name, &taken) };
     let to = path::join(&dir, &name);
     let unfinished = if fs.stores_objects() { to.clone() } else { path::join(&dir, &naming::unfinished(&name)) };
     Ok(Place { to, unfinished, renaming: false })

@@ -35,12 +35,14 @@ struct MacWorkspace: Workspace {
 
     func closePreview() { QuickLook.hide() }
 
-    func trash(_ paths: [String]) throws {
-        for p in paths { try FileManager.default.trashItem(at: URL(fileURLWithPath: p), resultingItemURL: nil) }
+    func trash(_ path: String) throws -> String? {
+        var place: NSURL?
+        try FileManager.default.trashItem(at: URL(fileURLWithPath: path), resultingItemURL: &place)
+        return place?.path
     }
 
     /// Off the main thread: another disk can be slow.
-    func place(_ paths: [String], in folder: String, moving: Bool) async throws {
+    func place(_ paths: [String], in folder: String, moving: Bool) async throws -> Bool {
         try await Task.detached {
             let into = URL(fileURLWithPath: folder)
             let pairs = paths.map { (URL(fileURLWithPath: $0), into.appendingPathComponent(FilePath.leaf(of: $0))) }
@@ -55,10 +57,17 @@ struct MacWorkspace: Workspace {
             if let taken = pairs.first(where: { (try? $0.1.checkResourceIsReachable()) == true }) {
                 throw HopError.Local(message: "“\(taken.1.lastPathComponent)” is already in “\(into.lastPathComponent)”.")
             }
+            let disk = Self.disk(of: into.resolvingSymlinksInPath())
+            let stays = disk != nil && pairs.allSatisfy { Self.disk(of: $0.0) == disk }
             for (from, to) in pairs {
                 if moving { try FileManager.default.moveItem(at: from, to: to) } else { try FileManager.default.copyItem(at: from, to: to) }
             }
+            return stays
         }.value
+    }
+
+    nonisolated private static func disk(of url: URL) -> Int? {
+        (try? FileManager.default.attributesOfItem(atPath: url.path))?[.systemNumber] as? Int
     }
 
     func move(_ path: String, to target: String) async throws {
@@ -133,6 +142,34 @@ struct MacWorkspace: Workspace {
                 .flatMap { [$0[.modificationDate], $0[.creationDate]].compactMap { $0 as? Date } }.max()
             if let used, now.timeIntervalSince(used) > 7 * 24 * 3600 { try? FileManager.default.removeItem(at: copy) }
         }
+    }
+}
+
+/// Files on the clipboard: as links to files, which Finder pastes too, or as a mark for Hop alone.
+struct MacClipboard: FileClipboard {
+    static let mark = NSPasteboard.PasteboardType("app.hop.server-files")
+    var board = NSPasteboard.general
+
+    func hasFiles() -> Bool { board.availableType(from: [Self.mark, .fileURL]) != nil }
+
+    func paths() -> [String] {
+        let urls = board.readObjects(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true]) as? [URL] ?? []
+        return urls.map(\.path)
+    }
+
+    func mark() -> String? {
+        board.availableType(from: [Self.mark]) == nil ? nil : board.string(forType: Self.mark)
+    }
+
+    func copy(_ paths: [String]) {
+        board.clearContents()
+        board.writeObjects(paths.map { URL(fileURLWithPath: $0) as NSURL })
+    }
+
+    /// Not for the user's other devices, where nothing could come of it.
+    func copy(mark: String) {
+        board.prepareForNewContents(with: .currentHostOnly)
+        board.setString(mark, forType: Self.mark)
     }
 }
 

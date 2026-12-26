@@ -18,6 +18,8 @@ final class TransferCenter {
     @ObservationIgnored private var savedEdits: [UInt64: FileEntry] = [:]
     /// Moves on a server: what goes where. Kept after a failure too.
     @ObservationIgnored private var moves: [UInt64: Move] = [:]
+    /// Copies into another folder of a server, which aren't called duplicates.
+    @ObservationIgnored private var copies: Set<UInt64> = []
     /// Files on their way to Quick Look. They leave the list when they end, without a notice.
     @ObservationIgnored private var previews: Set<UInt64> = []
     /// Follows the files that were opened, and their edits.
@@ -43,7 +45,7 @@ final class TransferCenter {
     @ObservationIgnored var isPrivate = false { didSet { if !isPrivate { openWaiting() } } }
     @ObservationIgnored private var waitingToOpen: [String] = []
     /// Whoever waits for a transfer to end, by its id.
-    @ObservationIgnored private var waiting: [UInt64: CheckedContinuation<Void, Error>] = [:]
+    @ObservationIgnored private var waiting: [UInt64: CheckedContinuation<Bool, Error>] = [:]
 
     @ObservationIgnored private let queue: TransferQueueProtocol
     @ObservationIgnored private let toasts: Toasts
@@ -110,15 +112,22 @@ final class TransferCenter {
         _ = queue.duplicate(site: site, secret: secret, entry: entry)
     }
 
+    /// Copies something into another folder of the same server, under its own name if that is free.
+    func copy(_ entry: FileEntry, into folder: String, on site: Site, secret: String?) {
+        copies.insert(queue.copyInto(site: site, secret: secret, entry: entry, folder: folder))
+    }
+
     /// The same as `move`, and returns when it is done.
     func finishMove(_ entry: FileEntry, to path: String, on site: Site, secret: String?) async throws {
         try await waitForTransfer(move(entry, to: path, on: site, secret: secret))
     }
 
-    /// Downloads an item into a folder and returns when it is there.
-    func fetch(_ entry: FileEntry, to folder: String, from site: Site, secret: String?) async throws {
+    /// Downloads an item into a folder and returns when it is there: false if some of it was left
+    /// out or got another name.
+    @discardableResult
+    func fetch(_ entry: FileEntry, to folder: String, from site: Site, secret: String?) async throws -> Bool {
         let ids = queue.download(site: site, secret: secret, entries: [entry], localDir: folder)
-        try await waitForTransfer(ids.first)
+        return try await waitForTransfer(ids.first)
     }
 
     /// The same for a file that is only looked at. Cancelling the task stops the download.
@@ -132,14 +141,17 @@ final class TransferCenter {
         try await withTaskCancellationHandler { try await waitForTransfer(id) } onCancel: { queue.cancel(id: id) }
     }
 
-    func uploadStaged(_ path: String, to folder: String, on site: Site, secret: String?) async throws {
+    /// The same for an upload.
+    @discardableResult
+    func uploadStaged(_ path: String, to folder: String, on site: Site, secret: String?) async throws -> Bool {
         let ids = queue.upload(site: site, secret: secret, localPaths: [path], remoteDir: folder)
-        try await waitForTransfer(ids.first)
+        return try await waitForTransfer(ids.first)
     }
 
-    private func waitForTransfer(_ id: UInt64?) async throws {
+    @discardableResult
+    private func waitForTransfer(_ id: UInt64?) async throws -> Bool {
         guard let id else { throw HopError.Local(message: "The transfer could not be queued.") }
-        try await withCheckedThrowingContinuation { waiting[id] = $0 }
+        return try await withCheckedThrowingContinuation { waiting[id] = $0 }
     }
 
     func sync(_ plan: SyncPlan, on site: Site, secret: String?) {
@@ -164,6 +176,7 @@ final class TransferCenter {
         guard let newID = queue.retry(id: transfer.id) else { return }
         if let opening = openWhenDone.removeValue(forKey: transfer.id) { openWhenDone[newID] = opening }
         if let move = moves.removeValue(forKey: transfer.id) { moves[newID] = move }
+        if copies.remove(transfer.id) != nil { copies.insert(newID) }
         if let copy = edits.removeValue(forKey: transfer.id) {
             edits[newID] = copy
             opened?.began(copy, id: newID)
@@ -183,6 +196,7 @@ final class TransferCenter {
         openWhenDone[transfer.id] = nil
         edits[transfer.id] = nil
         moves[transfer.id] = nil
+        copies.remove(transfer.id)
         finishedFiles[transfer.id] = nil
         queue.forget(id: transfer.id)
         all.removeAll { $0.id == transfer.id }
@@ -196,7 +210,7 @@ final class TransferCenter {
             if t.state.isActive { removed.insert(t.id) } else { queue.forget(id: t.id) }
         }
         openWhenDone = [:]
-        (edits, savedEdits, moves, previews) = ([:], [:], [:], [])
+        (edits, savedEdits, moves, previews, copies) = ([:], [:], [:], [], [])
         opened?.transfersRemoved()
         waitingToOpen = []
         waiting.values.forEach { $0.resume(throwing: CancellationError()) }
@@ -216,6 +230,7 @@ final class TransferCenter {
             openWhenDone[t.id] = nil
             edits[t.id] = nil
             moves[t.id] = nil
+            copies.remove(t.id)
             finishedFiles[t.id] = nil
             queue.forget(id: t.id)
         }
@@ -272,7 +287,7 @@ final class TransferCenter {
     private func tellWaiting(_ t: TransferUpdate) {
         guard let continuation = waiting.removeValue(forKey: t.id) else { return }
         switch t.state {
-        case .done: continuation.resume()
+        case .done: continuation.resume(returning: t.whole)
         case .failed(let message): continuation.resume(throwing: HopError.Local(message: message))
         default: continuation.resume(throwing: CancellationError())
         }
@@ -330,13 +345,17 @@ final class TransferCenter {
 
     private func duplicated(_ t: TransferUpdate) -> Bool {
         let copy = savedEdits.removeValue(forKey: t.id)
+        let elsewhere = copies.contains(t.id)
         switch t.state {
         case .done:
-            let detail = copy.map { "“\(t.name)” to “\($0.name)”" } ?? "“\(t.name)”"
-            toasts.show(.ok, "Duplicate complete", detail)
-            notifier.notify("Duplicate complete", isPrivate ? "1 item" : detail)
+            copies.remove(t.id)
+            let title = elsewhere ? "Copy complete" : "Duplicate complete"
+            var detail = copy.flatMap { $0.name == t.name ? nil : "“\(t.name)” to “\($0.name)”" } ?? "“\(t.name)”"
+            if elsewhere { detail += " in \(FilePath.leaf(of: t.destination)) on \(t.host)" }
+            toasts.show(.ok, title, detail)
+            notifier.notify(title, isPrivate ? "1 item" : detail)
         case .cancelled:
-            toasts.show(.info, "Stopped duplicating “\(t.name)”", "The unfinished copy was deleted.")
+            toasts.show(.info, "Stopped \(elsewhere ? "copying" : "duplicating") “\(t.name)”", "The unfinished copy was deleted.")
         default:
             return false
         }

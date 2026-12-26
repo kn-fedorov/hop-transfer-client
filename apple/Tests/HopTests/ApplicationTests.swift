@@ -315,7 +315,7 @@ struct PaneTests {
     @Test func filesOnThisMacGoToTheBin() async {
         let (p, c) = await pane(["/home": []], on: .thisMac)
         await p.delete([file("/home/a")])
-        #expect(t.workspace.calls == [#"trash ["/home/a"]"#] && !c.calls.contains { $0.hasPrefix("delete") })
+        #expect(t.workspace.calls == ["trash /home/a"] && !c.calls.contains { $0.hasPrefix("delete") })
     }
 
     @Test func saysWhenTheConnectionIsLost() async {

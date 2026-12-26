@@ -11,7 +11,7 @@ pub enum TransferDirection {
     Download,
     /// From one place on the server to another.
     Move,
-    /// A copy next to the original.
+    /// A copy on the same server, next to the original or in another folder.
     Duplicate,
 }
 
@@ -47,6 +47,8 @@ pub struct TransferUpdate {
     pub current_file: String,
     /// The next few files after it, for the per-file list in the UI.
     pub next_files: Vec<String>,
+    /// False once something was left out or got another name, because of a clash or a rule.
+    pub whole: bool,
 }
 
 /// What to do when the destination already has a file with the same name.

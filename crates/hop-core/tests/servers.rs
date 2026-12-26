@@ -603,6 +603,70 @@ fn duplicates_folders() {
     }
 }
 
+/// What the app needs for pasting into another folder and for Undo, on every kind of server.
+#[test]
+#[ignore = "needs the test servers: scripts/test.sh servers"]
+fn copies_into_folders_and_undoes() {
+    let rt = tokio::runtime::Runtime::new().unwrap();
+    for s in sites() {
+        let (kind, d, dir) = (s.protocol, Hop::new(), tempfile::tempdir().unwrap());
+        let fs = rt.block_on(d.open(&s, PASSWORD)).unwrap();
+        let (src, back) = (dir.path().join("src"), dir.path().join("back"));
+        let root = under(&fs.home(), "undoing");
+        let at = |p: &str| under(&root, p);
+        let stat = |p: &str| rt.block_on(fs.stat(&at(p))).unwrap();
+        let there = |p: &str| rt.block_on(fs.list(&hop_core::domain::path::parent(&at(p)))).unwrap().iter().any(|e| e.path == at(p));
+        let c = hop_core::application::file_commands::FileCommands { fs: fs.clone(), disk: Arc::new(hop_core::infrastructure::local_disk::Disk) };
+        rt.block_on(async {
+            for f in ["", "a dir", "a dir/sub", "to"] {
+                fs.mkdir(at(f).trim_end_matches('/')).await.unwrap();
+            }
+            for (f, data) in [("a dir/one", "1"), ("a dir/sub/ünï côdé.txt", "22"), ("file", "333")] {
+                put(&*fs, &src, data.as_bytes(), &at(f)).await.unwrap();
+            }
+        });
+
+        let w = Watcher::new(ConflictAction::Skip, false);
+        let q = queue(d.connector.clone(), w.clone(), 2);
+        for _ in 0..2 {
+            w.done(q.copy_into(s.clone(), Some(PASSWORD.into()), stat("a dir"), at("to")));
+        }
+        assert_eq!(rt.block_on(get(&*fs, &at("to/a dir 2/sub/ünï côdé.txt"), &back)).unwrap(), b"22", "{kind:?}");
+        let inside = |p: &str| -> Vec<(String, u64)> {
+            rt.block_on(c.contents(&stat(p))).unwrap().into_iter().filter(|e| !e.is_dir).map(|e| (e.path[at(p).len()..].to_string(), e.size)).collect()
+        };
+        assert_eq!(inside("to/a dir"), [("/one".into(), 1), ("/sub/ünï côdé.txt".into(), 2)], "{kind:?}");
+        assert_eq!(inside("to/a dir"), inside("a dir"), "{kind:?}");
+
+        // Undoing a new folder and a new file, but only while nothing is in them.
+        rt.block_on(c.create_folder(&root, "new")).unwrap();
+        rt.block_on(c.create_file(&root, "note")).unwrap();
+        let (folder, file) = (stat("new"), stat("note"));
+        rt.block_on(put(&*fs, &src, b"x", &at("new/x"))).unwrap();
+        assert!(rt.block_on(c.remove_untouched(&folder)).is_err() && there("new/x"), "{kind:?}");
+        rt.block_on(fs.remove_file(&at("new/x"))).unwrap();
+        rt.block_on(c.remove_untouched(&folder)).unwrap();
+        rt.block_on(c.remove_untouched(&file)).unwrap();
+        assert!(!there("new") && !there("note"), "{kind:?}");
+
+        // Undoing a rename. Where that takes copying, the app doesn't offer it.
+        if !fs.moves_slowly(&stat("file")) {
+            rt.block_on(c.rename(&stat("file"), "renamed")).unwrap();
+            let step = hop_core::domain::file::PutBack { left: stat("renamed"), to: at("file") };
+            rt.block_on(put(&*fs, &src, b"theirs", &at("file"))).unwrap();
+            assert!(rt.block_on(c.put_back(std::slice::from_ref(&step))).is_err(), "{kind:?}");
+            assert_eq!(rt.block_on(get(&*fs, &at("file"), &back)).unwrap(), b"theirs", "{kind:?}");
+            rt.block_on(fs.remove_file(&at("file"))).unwrap();
+            rt.block_on(c.put_back(&[step])).unwrap();
+            assert_eq!(rt.block_on(get(&*fs, &at("file"), &back)).unwrap(), b"333", "{kind:?}");
+        }
+        rt.block_on(async {
+            fs.remove_recursive(&FileEntry { is_dir: true, ..FileEntry::new(&fs.home(), "undoing") }).await.unwrap();
+            fs.close().await;
+        });
+    }
+}
+
 /// SFTP can copy a link as a link. This FTP server doesn't tell links from folders, so one that
 /// goes round never ends: that has to fail, and leave nothing.
 #[test]
