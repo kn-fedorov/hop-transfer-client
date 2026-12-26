@@ -516,6 +516,11 @@ uint64_t uniffi_hop_core_fn_method_connection_rename(uint64_t ptr, RustBuffer en
 uint64_t uniffi_hop_core_fn_method_connection_set_permissions(uint64_t ptr, RustBuffer entry, uint32_t mode
 );
 #endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_HOP_CORE_FN_METHOD_CONNECTION_SET_PERMISSIONS_INSIDE
+#define UNIFFI_FFIDEF_UNIFFI_HOP_CORE_FN_METHOD_CONNECTION_SET_PERMISSIONS_INSIDE
+uint64_t uniffi_hop_core_fn_method_connection_set_permissions_inside(uint64_t ptr, RustBuffer folder, uint32_t folders, uint32_t files
+);
+#endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_HOP_CORE_FN_METHOD_CONNECTION_SITE
 #define UNIFFI_FFIDEF_UNIFFI_HOP_CORE_FN_METHOD_CONNECTION_SITE
 RustBuffer uniffi_hop_core_fn_method_connection_site(uint64_t ptr, RustCallStatus *_Nonnull out_status
@@ -1348,6 +1353,12 @@ uint16_t uniffi_hop_core_checksum_method_connection_rename(void
 #ifndef UNIFFI_FFIDEF_UNIFFI_HOP_CORE_CHECKSUM_METHOD_CONNECTION_SET_PERMISSIONS
 #define UNIFFI_FFIDEF_UNIFFI_HOP_CORE_CHECKSUM_METHOD_CONNECTION_SET_PERMISSIONS
 uint16_t uniffi_hop_core_checksum_method_connection_set_permissions(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_HOP_CORE_CHECKSUM_METHOD_CONNECTION_SET_PERMISSIONS_INSIDE
+#define UNIFFI_FFIDEF_UNIFFI_HOP_CORE_CHECKSUM_METHOD_CONNECTION_SET_PERMISSIONS_INSIDE
+uint16_t uniffi_hop_core_checksum_method_connection_set_permissions_inside(void
     
 );
 #endif

@@ -329,18 +329,20 @@ final class PaneModel {
         if !made.isEmpty { selection = Set(made) }
     }
 
-    func setPermissions(_ items: [FileEntry], mode: UInt32) async {
-        _ = await changePermissions(items, mode: mode).value
+    /// With `filesInside`, everything in the folders changes too: folders get `mode`, files that.
+    func setPermissions(_ items: [FileEntry], mode: UInt32, filesInside: UInt32? = nil) async {
+        _ = await changePermissions(items, mode: mode, filesInside: filesInside).value
     }
 
     /// Starts once every change asked for before it is done. Its value is whether it worked.
     @discardableResult
-    func changePermissions(_ items: [FileEntry], mode: UInt32) -> Task<Bool, Never> {
+    func changePermissions(_ items: [FileEntry], mode: UInt32, filesInside: UInt32? = nil) -> Task<Bool, Never> {
         let before = permissionChange
         pendingChanges += 1
         let change = Task {
             _ = await before?.value
             defer { pendingChanges -= 1 }
+            if let filesInside { return await writePermissions(inside: items, folders: mode, files: filesInside) }
             return await writePermissions(items, mode: mode)
         }
         permissionChange = change
@@ -359,6 +361,44 @@ final class PaneModel {
             }
         }
         if let failure { error = failure }
+        refresh(keepingError: failure != nil)
+        return failure == nil
+    }
+
+    /// Goes on after a failure, and then says how many there were.
+    private func writePermissions(inside items: [FileEntry], folders: UInt32, files: UInt32) async -> Bool {
+        // What is inside a folder is changed with it.
+        let items = items.filter { item in !items.contains { $0.isDir && !$0.isSymlink && $0.path != item.path && FilePath.contains($0.path, item.path) } }
+        var all = PermissionReport(done: 0, failed: 0, links: 0, reason: nil), lost: String?
+        for item in items {
+            if item.isSymlink { all.links += 1; continue }
+            do {
+                if item.isDir {
+                    let report = try await connection.setPermissionsInside(folder: item, folders: folders, files: files)
+                    all.done += report.done
+                    all.failed += report.failed
+                    all.links += report.links
+                    all.reason = all.reason ?? report.reason
+                } else {
+                    let own = (item.permissions ?? 0) & ~PermissionNumber.bits
+                    try await connection.setPermissions(entry: item, mode: own | files & PermissionNumber.bits)
+                    all.done += 1
+                }
+            } catch where error.isConnectionLost {
+                onConnectionLost?()
+                lost = "Couldn’t change all permissions of “\(item.name)”: \(describe(error))"
+                break
+            } catch {
+                all.failed += 1
+                all.reason = all.reason ?? describe(error)
+            }
+        }
+        let failure = lost ?? (all.failed == 0 ? nil
+            : "Couldn’t change permissions of \(all.failed) of \(all.done + all.failed) items. \(all.reason ?? "")")
+        if let failure { error = failure } else {
+            let links = all.links == 0 ? "" : all.links == 1 ? ". 1 link was left alone" : ". \(all.links) links were left alone"
+            app.toasts.show(.ok, "Permissions changed", "\(all.done == 1 ? "1 item" : "\(all.done) items") on \(isLocal ? "this Mac" : site.displayName)\(links)")
+        }
         refresh(keepingError: failure != nil)
         return failure == nil
     }

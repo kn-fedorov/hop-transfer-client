@@ -10,6 +10,7 @@ pub mod file_commands;
 pub mod file_queries;
 pub mod move_from_drift;
 pub mod passcode;
+pub mod permissions;
 pub mod queries;
 pub mod reset;
 pub mod transfers;

@@ -73,6 +73,24 @@ struct PermissionTests {
         #expect(changes(c) == ["chmod a 4700", "chmod b 1700", "chmod c 700"])
     }
 
+    @Test func everythingInsideFolders() async {
+        #expect([0o755, 0o700, 0o644, 0o777].map(PermissionNumber.forFiles) == [0o644, 0o600, 0o644, 0o666])
+        var link = item("l", 0o755)
+        link.isSymlink = true
+        let items = [file("/home/d", dir: true), file("/home/d/x"), item("a", 0o4755), link], (p, c) = await pane(items)
+        await p.setPermissions(items, mode: 0o750, filesInside: 0o640)
+        #expect(c.calls.filter { $0.hasPrefix("chmod") } == ["chmod inside d 750 640", "chmod a 4640"], "links are left alone")
+        #expect(p.error == nil)
+
+        c.inside = PermissionReport(done: 3, failed: 2, links: 1, reason: "denied")
+        await p.setPermissions(items, mode: 0o750, filesInside: 0o640)
+        await eventually("listed") { !p.loading }
+        #expect(p.error == "Couldn’t change permissions of 2 of 6 items. denied")
+        c.chmodError = .Connection(message: "Only 1 of 5 items were changed. gone")
+        await p.setPermissions(items, mode: 0o750, filesInside: 0o640)
+        #expect(p.error?.contains("Only 1 of 5") == true)
+    }
+
     @Test func quickLocations() async {
         let places = QuickLocation.all(home: "/Users/ana")
         #expect(places.map(\.name) == ["ana", "Downloads", "Desktop"])

@@ -18,6 +18,7 @@ with the same number. New entries go under Unreleased.
   stopped or fails is deleted again
 - Uploading over a file on S3, also by saving one you opened, keeps who can open it. If Hop can't
   keep that, it asks first
+- Permissions of a folder can be applied to everything inside, with files set apart from folders
 
 ## 0.1.0
 

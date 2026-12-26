@@ -651,6 +651,12 @@ public protocol ConnectionProtocol: AnyObject, Sendable {
      */
     func setPermissions(entry: FileEntry, mode: UInt32) async throws 
     
+    /**
+     * Sets the permission bits (0o777) of a folder and of everything in it, `files` for the files.
+     * Links are left alone. The report says how many items failed.
+     */
+    func setPermissionsInside(folder: FileEntry, folders: UInt32, files: UInt32) async throws  -> PermissionReport
+    
     func site()  -> Site
     
     /**
@@ -925,6 +931,27 @@ open func setPermissions(entry: FileEntry, mode: UInt32)async throws   {
             completeFunc: ffi_hop_core_rust_future_complete_void,
             freeFunc: ffi_hop_core_rust_future_free_void,
             liftFunc: { $0 },
+            errorHandler: FfiConverterTypeHopError_lift
+        )
+}
+    
+    /**
+     * Sets the permission bits (0o777) of a folder and of everything in it, `files` for the files.
+     * Links are left alone. The report says how many items failed.
+     */
+open func setPermissionsInside(folder: FileEntry, folders: UInt32, files: UInt32)async throws  -> PermissionReport  {
+    return
+        try  await uniffiRustCallAsync(
+            rustFutureFunc: {
+                uniffi_hop_core_fn_method_connection_set_permissions_inside(
+                    self.uniffiCloneHandle(),
+                    FfiConverterTypeFileEntry_lower(folder),FfiConverterUInt32.lower(folders),FfiConverterUInt32.lower(files)
+                )
+            },
+            pollFunc: ffi_hop_core_rust_future_poll_rust_buffer,
+            completeFunc: ffi_hop_core_rust_future_complete_rust_buffer,
+            freeFunc: ffi_hop_core_rust_future_free_rust_buffer,
+            liftFunc: FfiConverterTypePermissionReport_lift,
             errorHandler: FfiConverterTypeHopError_lift
         )
 }
@@ -2757,6 +2784,95 @@ public func FfiConverterTypePasscodeRules_lift(_ buf: RustBuffer) throws -> Pass
 #endif
 public func FfiConverterTypePasscodeRules_lower(_ value: PasscodeRules) -> RustBuffer {
     return FfiConverterTypePasscodeRules.lower(value)
+}
+
+
+/**
+ * How it went. Everything that could be changed was.
+ */
+public struct PermissionReport: Equatable, Hashable {
+    /**
+     * Files and folders that have the permissions now.
+     */
+    public var done: UInt64
+    /**
+     * Those that couldn't be changed, and folders that couldn't be looked into.
+     */
+    public var failed: UInt64
+    /**
+     * Links, which were left alone along with what they lead to.
+     */
+    public var links: UInt64
+    /**
+     * Why the first one failed.
+     */
+    public var reason: String?
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(
+        /**
+         * Files and folders that have the permissions now.
+         */done: UInt64, 
+        /**
+         * Those that couldn't be changed, and folders that couldn't be looked into.
+         */failed: UInt64, 
+        /**
+         * Links, which were left alone along with what they lead to.
+         */links: UInt64, 
+        /**
+         * Why the first one failed.
+         */reason: String?) {
+        self.done = done
+        self.failed = failed
+        self.links = links
+        self.reason = reason
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension PermissionReport: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypePermissionReport: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> PermissionReport {
+        return
+            try PermissionReport(
+                done: FfiConverterUInt64.read(from: &buf), 
+                failed: FfiConverterUInt64.read(from: &buf), 
+                links: FfiConverterUInt64.read(from: &buf), 
+                reason: FfiConverterOptionString.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: PermissionReport, into buf: inout [UInt8]) {
+        FfiConverterUInt64.write(value.done, into: &buf)
+        FfiConverterUInt64.write(value.failed, into: &buf)
+        FfiConverterUInt64.write(value.links, into: &buf)
+        FfiConverterOptionString.write(value.reason, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypePermissionReport_lift(_ buf: RustBuffer) throws -> PermissionReport {
+    return try FfiConverterTypePermissionReport.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypePermissionReport_lower(_ value: PermissionReport) -> RustBuffer {
+    return FfiConverterTypePermissionReport.lower(value)
 }
 
 
@@ -5790,6 +5906,9 @@ private let initializationResult: InitializationResult = {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_hop_core_checksum_method_connection_set_permissions() != 7486) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_hop_core_checksum_method_connection_set_permissions_inside() != 7856) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_hop_core_checksum_method_connection_site() != 61287) {
