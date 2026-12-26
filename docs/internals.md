@@ -101,6 +101,13 @@ Stopping or losing the connection before step 5 leaves all originals. During ste
 there. Trying again carries on in either case. After quitting Hop halfway, some of it may be in both
 places.
 
+### Duplicating a folder
+
+`TransferQueue.duplicate` (`application/transfers/duplicate.rs`) makes "site 2 (unfinished)" and
+renames it to "site 2" when all of it is there. S3 can't rename, so its objects get their real names at
+once. A copy that fails or is stopped is deleted by `clean_up` before the transfer ends; if that fails,
+the message says what is left. `onSaved` tells the app the copy's name.
+
 ### Moving from Drift
 
 Hop was called Drift before. The first time it opens, it moves what Drift saved: the

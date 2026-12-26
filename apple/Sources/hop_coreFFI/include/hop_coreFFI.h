@@ -556,6 +556,11 @@ void uniffi_hop_core_fn_method_transferqueue_cancel_all(uint64_t ptr, RustCallSt
 RustBuffer uniffi_hop_core_fn_method_transferqueue_download(uint64_t ptr, RustBuffer site, RustBuffer secret, RustBuffer entries, RustBuffer local_dir, RustCallStatus *_Nonnull out_status
 );
 #endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_HOP_CORE_FN_METHOD_TRANSFERQUEUE_DUPLICATE
+#define UNIFFI_FFIDEF_UNIFFI_HOP_CORE_FN_METHOD_TRANSFERQUEUE_DUPLICATE
+uint64_t uniffi_hop_core_fn_method_transferqueue_duplicate(uint64_t ptr, RustBuffer site, RustBuffer secret, RustBuffer entry, RustCallStatus *_Nonnull out_status
+);
+#endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_HOP_CORE_FN_METHOD_TRANSFERQUEUE_FORGET
 #define UNIFFI_FFIDEF_UNIFFI_HOP_CORE_FN_METHOD_TRANSFERQUEUE_FORGET
 void uniffi_hop_core_fn_method_transferqueue_forget(uint64_t ptr, uint64_t id, RustCallStatus *_Nonnull out_status
@@ -1373,6 +1378,12 @@ uint16_t uniffi_hop_core_checksum_method_transferqueue_cancel_all(void
 #ifndef UNIFFI_FFIDEF_UNIFFI_HOP_CORE_CHECKSUM_METHOD_TRANSFERQUEUE_DOWNLOAD
 #define UNIFFI_FFIDEF_UNIFFI_HOP_CORE_CHECKSUM_METHOD_TRANSFERQUEUE_DOWNLOAD
 uint16_t uniffi_hop_core_checksum_method_transferqueue_download(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_HOP_CORE_CHECKSUM_METHOD_TRANSFERQUEUE_DUPLICATE
+#define UNIFFI_FFIDEF_UNIFFI_HOP_CORE_CHECKSUM_METHOD_TRANSFERQUEUE_DUPLICATE
+uint16_t uniffi_hop_core_checksum_method_transferqueue_duplicate(void
     
 );
 #endif

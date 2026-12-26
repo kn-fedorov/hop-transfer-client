@@ -4,6 +4,7 @@
 //! All commands: progress comes back through `TransferObserver`, never from a call.
 
 mod download;
+mod duplicate;
 mod edited;
 mod job;
 mod lanes;

@@ -35,6 +35,8 @@ mod ty {
     pub const REALPATH: u8 = 16;
     pub const STAT: u8 = 17;
     pub const RENAME: u8 = 18;
+    pub const READLINK: u8 = 19;
+    pub const SYMLINK: u8 = 20;
     pub const STATUS: u8 = 101;
     pub const HANDLE: u8 = 102;
     pub const DATA: u8 = 103;
@@ -122,6 +124,8 @@ pub struct SftpClient {
     timeout: Duration,
     /// When the server last said anything.
     heard: Arc<Mutex<Instant>>,
+    /// Whether a request for a link names its target first, once that is known.
+    target_first: tokio::sync::OnceCell<bool>,
     /// Bounds the data under way on the whole connection, however many files share it.
     data: Semaphore,
 }
@@ -315,7 +319,7 @@ impl SftpClient {
             routes.lock().unwrap().take();
         });
 
-        Ok(SftpClient { out: tx, pending, next_id: AtomicU32::new(1), timeout, heard, data: Semaphore::new(DATA_REQUESTS) })
+        Ok(SftpClient { out: tx, pending, next_id: AtomicU32::new(1), timeout, heard, target_first: tokio::sync::OnceCell::new(), data: Semaphore::new(DATA_REQUESTS) })
     }
 
     async fn request(&self, kind: u8, build: impl FnOnce(&mut Packet)) -> Result<Reply> {
@@ -420,6 +424,33 @@ impl SftpClient {
         Self::expect(r, |r| if let Reply::Name(mut n) = r { n.drain(..).next().map(|e| e.name) } else { None })
     }
 
+    /// Where a link points, as it is written in the link.
+    pub async fn readlink(&self, path: &str) -> Result<String> {
+        let r = self.request(ty::READLINK, |p| { p.bytes(path.as_bytes()); }).await?;
+        Self::expect(r, |r| if let Reply::Name(mut n) = r { n.drain(..).next().map(|e| e.name) } else { None })
+    }
+
+    /// Makes a link at `link` that says `target`.
+    ///
+    /// OpenSSH takes the two in the opposite order from the standard, and most servers do the same,
+    /// but some only for clients they know. The wrong way round would leave a link in some other
+    /// place, so the first time a link next to this one shows which order this server takes.
+    pub async fn symlink(&self, target: &str, link: &str) -> Result<()> {
+        let target_first = *self.target_first.get_or_try_init(|| async {
+            let (a, b) = (format!("{link}.hop-a"), format!("{link}.hop-b"));
+            self.symlink_raw(&a, &b).await?;
+            let target_first = self.readlink(&b).await.is_ok();
+            self.remove(if target_first { &b } else { &a }).await?;
+            Ok::<_, Error>(target_first)
+        })
+        .await?;
+        if target_first { self.symlink_raw(target, link).await } else { self.symlink_raw(link, target).await }
+    }
+
+    async fn symlink_raw(&self, first: &str, second: &str) -> Result<()> {
+        Self::status(self.request(ty::SYMLINK, |p| { p.bytes(first.as_bytes()).bytes(second.as_bytes()); }).await?)
+    }
+
     pub async fn mkdir(&self, path: &str) -> Result<()> {
         Self::status(self.request(ty::MKDIR, |p| { p.bytes(path.as_bytes()).empty_attrs(); }).await?)
     }
@@ -450,6 +481,26 @@ impl SftpClient {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The server that comes with macOS, which is OpenSSH's.
+    #[cfg(target_os = "macos")]
+    #[tokio::test]
+    async fn makes_links_on_openssh() {
+        let (ours, theirs) = std::os::unix::net::UnixStream::pair().unwrap();
+        let output: std::os::fd::OwnedFd = theirs.try_clone().unwrap().into();
+        // It ends when this end of the line closes.
+        let _server = std::process::Command::new("/usr/libexec/sftp-server")
+            .stdin(std::os::fd::OwnedFd::from(theirs)).stdout(output).spawn().unwrap();
+        ours.set_nonblocking(true).unwrap();
+        let stream = tokio::net::UnixStream::from_std(ours).unwrap();
+        let sftp = SftpClient::start(stream, Duration::from_secs(10)).await.unwrap();
+        let dir = tempfile::tempdir().unwrap();
+        let link = dir.path().join("link");
+        sftp.symlink("../nowhere", link.to_str().unwrap()).await.unwrap();
+        assert_eq!(std::fs::read_link(&link).unwrap().to_str(), Some("../nowhere"));
+        assert_eq!(sftp.readlink(link.to_str().unwrap()).await.unwrap(), "../nowhere");
+        assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 1, "nothing else is left");
+    }
 
     #[test]
     fn encodes_lengths_and_strings() {

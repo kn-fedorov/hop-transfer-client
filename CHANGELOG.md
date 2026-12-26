@@ -14,6 +14,8 @@ with the same number. New entries go under Unreleased.
   right-click or Server menu. Nothing is ever replaced
 - Folders on S3 can be moved and renamed too. Hop copies everything first, checks the copies and only
   then deletes the originals, with progress in the transfer list. A public file stays public
+- Duplicate copies folders with everything in them, on this Mac and on servers. A copy that is
+  stopped or fails is deleted again
 
 ## 0.1.0
 

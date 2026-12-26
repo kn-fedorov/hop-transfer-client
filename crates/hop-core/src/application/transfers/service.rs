@@ -16,13 +16,13 @@ use super::lanes::Lanes;
 use super::limiter::Limiter;
 use super::pool::Pool;
 use super::tracker::Tracker;
-use super::{download, edited, moving, sync, upload};
+use super::{download, duplicate, edited, moving, sync, upload};
 use crate::domain::connection::Connector;
 use crate::domain::error::{HopError, Result};
 use crate::domain::file::{FileEntry, Resume};
 use crate::domain::local_disk::LocalDisk;
 use crate::domain::path;
-use crate::domain::site::Site;
+use crate::domain::site::{Site, TransferProtocol};
 use crate::domain::sync::SyncPlan;
 use crate::domain::transfer::{retry_wait, TransferDirection, TransferObserver, TransferOptions, TransferState};
 
@@ -157,6 +157,12 @@ impl TransferService {
         self.add(site, secret, Job::Move { entry, to })
     }
 
+    /// Makes a copy of a file or folder next to it. A copy that fails or is stopped is deleted
+    /// again; until it is finished its name says that it isn't.
+    pub fn duplicate(&self, site: Site, secret: Option<String>, entry: FileEntry) -> u64 {
+        self.add(site, secret, Job::Duplicate { entry })
+    }
+
     pub fn cancel(&self, id: u64) {
         if let Some(t) = self.live(id) {
             t.cancel();
@@ -272,6 +278,9 @@ impl TransferService {
             TransferDirection::Download => self.down.clone(),
             // Stays on the server, so it takes nothing of the user's line.
             TransferDirection::Move => Arc::default(),
+            // Mostly on this computer or on the server; else it goes down and up again.
+            TransferDirection::Duplicate if request.site.protocol == TransferProtocol::Local || request.site.protocol == TransferProtocol::S3 => Arc::default(),
+            TransferDirection::Duplicate => self.up.clone(),
         };
         let tracker = Tracker::new(
             id,
@@ -288,13 +297,20 @@ impl TransferService {
         self.live.lock().unwrap().insert(id, tracker.clone());
 
         let (live, requests) = (self.live.clone(), self.requests.clone());
-        let run = Run { request, slots: self.slots.clone(), pool: self.pool.clone(), places: self.places.clone(), network: self.network.subscribe(), t: tracker.clone() };
+        let left = request.clone();
+        let pool = self.pool.clone();
+        let run = Run { request, slots: self.slots.clone(), pool: self.pool.clone(), places: self.places.clone(), kept: Mutex::default(), network: self.network.subscribe(), t: tracker.clone() };
         self.runtime.spawn(async move {
             // A bug must end this transfer with a message, not leave it "running" for ever.
-            let result = AssertUnwindSafe(run.finish()).catch_unwind().await
+            let mut result = AssertUnwindSafe(run.finish()).catch_unwind().await
                 .unwrap_or_else(|_| Err(HopError::local("Something went wrong inside Hop.")));
             if result == Err(HopError::Cancelled) {
                 tracker.remove_local_partials();
+            }
+            if let (Err(e), Job::Duplicate { entry }) = (&result, left.job.as_ref()) {
+                if let Err(message) = take_back(&pool, &left, entry, &tracker, e).await {
+                    result = Err(HopError::remote(message));
+                }
             }
             live.lock().unwrap().remove(&id);
             if result.is_ok() {
@@ -320,12 +336,41 @@ async fn discard(pool: Arc<Pool>, r: Request, uploads: Vec<Resume>) {
     }
 }
 
+/// How long deleting an unfinished duplicate may take to get going again.
+const TAKE_BACK: Duration = Duration::from_secs(120);
+
+/// Deletes an unfinished duplicate. The error says what is still there, and why it wasn't finished.
+async fn take_back(pool: &Arc<Pool>, r: &Request, entry: &FileEntry, t: &Tracker, why: &HopError) -> std::result::Result<(), String> {
+    let result = tokio::time::timeout(TAKE_BACK, async {
+        let fs = pool.take(&r.site, r.secret.clone()).await?;
+        let result = duplicate::clean_up(fs.as_ref(), entry, t).await;
+        if !matches!(&result, Err(e) if e.is_connection_lost()) {
+            pool.put(&r.site, fs);
+        }
+        result
+    })
+    .await
+    .unwrap_or_else(|_| Err(HopError::connection("The server took too long.")));
+    let place = t.duplicate_place();
+    t.forget_progress();
+    match (result, place) {
+        (Err(e), Some(place)) => {
+            let name = path::file_name(&place.unfinished);
+            let first = if *why == HopError::Cancelled { "Stopped.".to_string() } else { why.to_string() };
+            Err(format!("{first} “{name}” isn't complete and couldn't be deleted. {e}"))
+        }
+        _ => Ok(()),
+    }
+}
+
 /// One transfer on its way.
 struct Run {
     request: Request,
     slots: Arc<Semaphore>,
     pool: Arc<Pool>,
     places: Arc<Mutex<HashSet<String>>>,
+    /// Places this transfer has taken along the way, until it ends.
+    kept: Mutex<Vec<Place>>,
     network: watch::Receiver<Network>,
     t: Arc<Tracker>,
 }
@@ -420,12 +465,13 @@ impl Run {
     /// Keeps the place something is moved to, until the guard goes.
     fn place(&self) -> Result<Option<Place>> {
         let Job::Move { to, .. } = self.request.job.as_ref() else { return Ok(None) };
+        self.take_place(to).map(Some).ok_or_else(|| path::taken(to))
+    }
+
+    fn take_place(&self, to: &str) -> Option<Place> {
         let Site { host, port, username, .. } = &self.request.site;
         let place = format!("{username}@{host}:{port}{to}");
-        if !self.places.lock().unwrap().insert(place.clone()) {
-            return Err(path::taken(to));
-        }
-        Ok(Some(Place(self.places.clone(), place)))
+        self.places.lock().unwrap().insert(place.clone()).then(|| Place(self.places.clone(), place))
     }
 
     /// Returns when the network changed and nothing has moved since: connections made over
@@ -480,6 +526,10 @@ impl Run {
             Job::Download { entry, local_dir } => download::run(&lanes, entry, local_dir, &self.t).await,
             Job::Sync { plan, .. } => sync::run(&lanes, plan, &self.t).await,
             Job::Move { entry, to } => moving::run(&lanes, entry, to, &self.t).await,
+            Job::Duplicate { entry } => {
+                let reserve = |to: &str| self.take_place(to).map(|p| self.kept.lock().unwrap().push(p)).is_some();
+                duplicate::run(&lanes, entry, &self.t, &reserve).await
+            }
             Job::Edited { local, opened } => edited::run(fs.as_ref(), local, opened, &self.t).await,
         };
         if matches!(&result, Err(e) if e.is_connection_lost()) {

@@ -611,7 +611,8 @@ public protocol ConnectionProtocol: AnyObject, Sendable {
     func delete(entries: [FileEntry]) async throws 
     
     /**
-     * Makes a copy next to the original, named like "index 2.html". Files only. Returns its path.
+     * Makes a copy next to the original, named like "index 2.html". Returns its path.
+     * For small files; `TransferQueue.duplicate` does folders and anything large.
      */
     func duplicate(entry: FileEntry) async throws  -> String
     
@@ -773,7 +774,8 @@ open func delete(entries: [FileEntry])async throws   {
 }
     
     /**
-     * Makes a copy next to the original, named like "index 2.html". Files only. Returns its path.
+     * Makes a copy next to the original, named like "index 2.html". Returns its path.
+     * For small files; `TransferQueue.duplicate` does folders and anything large.
      */
 open func duplicate(entry: FileEntry)async throws  -> String  {
     return
@@ -1586,7 +1588,8 @@ public protocol TransferObserver: AnyObject, Sendable {
     
     /**
      * An edited file is on the server, and this is what it looks like there now. Comes before
-     * the transfer's last update; an edited file that was left out never gets one.
+     * the transfer's last update; an edited file that was left out never gets one. The same
+     * for a finished duplicate.
      */
     func onSaved(transferId: UInt64, file: FileEntry) 
     
@@ -1668,7 +1671,8 @@ open func onUpdate(update: TransferUpdate)  {try! rustCall() {
     
     /**
      * An edited file is on the server, and this is what it looks like there now. Comes before
-     * the transfer's last update; an edited file that was left out never gets one.
+     * the transfer's last update; an edited file that was left out never gets one. The same
+     * for a finished duplicate.
      */
 open func onSaved(transferId: UInt64, file: FileEntry)  {try! rustCall() {
     uniffi_hop_core_fn_method_transferobserver_on_saved(
@@ -1930,6 +1934,12 @@ public protocol TransferQueueProtocol: AnyObject, Sendable {
     func download(site: Site, secret: String?, entries: [FileEntry], localDir: String)  -> [UInt64]
     
     /**
+     * Makes a copy of a file or folder next to it, all or nothing: one that fails or is stopped
+     * is deleted again. `TransferObserver.on_saved` tells what it is called.
+     */
+    func duplicate(site: Site, secret: String?, entry: FileEntry)  -> UInt64
+    
+    /**
      * Lets go of a finished transfer's details (for "Clear finished").
      */
     func forget(id: UInt64) 
@@ -2095,6 +2105,21 @@ open func download(site: Site, secret: String?, entries: [FileEntry], localDir: 
         FfiConverterOptionString.lower(secret),
         FfiConverterSequenceTypeFileEntry.lower(entries),
         FfiConverterString.lower(localDir),$0
+    )
+})
+}
+    
+    /**
+     * Makes a copy of a file or folder next to it, all or nothing: one that fails or is stopped
+     * is deleted again. `TransferObserver.on_saved` tells what it is called.
+     */
+open func duplicate(site: Site, secret: String?, entry: FileEntry) -> UInt64  {
+    return try!  FfiConverterUInt64.lift(try! rustCall() {
+    uniffi_hop_core_fn_method_transferqueue_duplicate(
+            self.uniffiCloneHandle(),
+        FfiConverterTypeSite_lower(site),
+        FfiConverterOptionString.lower(secret),
+        FfiConverterTypeFileEntry_lower(entry),$0
     )
 })
 }
@@ -4572,6 +4597,10 @@ public enum TransferDirection: Equatable, Hashable {
      * From one place on the server to another.
      */
     case move
+    /**
+     * A copy next to the original.
+     */
+    case duplicate
 
 
 
@@ -4599,6 +4628,8 @@ public struct FfiConverterTypeTransferDirection: FfiConverterRustBuffer {
         
         case 3: return .move
         
+        case 4: return .duplicate
+        
         default: throw UniffiInternalError.unexpectedEnumCase
         }
     }
@@ -4617,6 +4648,10 @@ public struct FfiConverterTypeTransferDirection: FfiConverterRustBuffer {
         
         case .move:
             writeInt(&buf, Int32(3))
+        
+        
+        case .duplicate:
+            writeInt(&buf, Int32(4))
         
         }
     }
@@ -5709,7 +5744,7 @@ private let initializationResult: InitializationResult = {
     if (uniffi_hop_core_checksum_method_transferobserver_on_update() != 27480) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_hop_core_checksum_method_transferobserver_on_saved() != 9041) {
+    if (uniffi_hop_core_checksum_method_transferobserver_on_saved() != 52133) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_hop_core_checksum_method_transferobserver_on_conflict() != 36715) {
@@ -5727,7 +5762,7 @@ private let initializationResult: InitializationResult = {
     if (uniffi_hop_core_checksum_method_connection_delete() != 14383) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_hop_core_checksum_method_connection_duplicate() != 46459) {
+    if (uniffi_hop_core_checksum_method_connection_duplicate() != 9710) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_hop_core_checksum_method_connection_home_path() != 26359) {
@@ -5770,6 +5805,9 @@ private let initializationResult: InitializationResult = {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_hop_core_checksum_method_transferqueue_download() != 11550) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_hop_core_checksum_method_transferqueue_duplicate() != 53135) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_hop_core_checksum_method_transferqueue_forget() != 34277) {

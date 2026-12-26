@@ -151,6 +151,30 @@ impl FileSystem for LoggedFs {
         self.done(r, |_| format!("Copied {}", size(item.size)))
     }
 
+    fn stores_objects(&self) -> bool {
+        self.inner.stores_objects()
+    }
+
+    fn copies_files(&self) -> bool {
+        self.inner.copies_files()
+    }
+
+    async fn copy_file(&self, from: &str, to: &str, progress: Progress<'_>) -> Result<()> {
+        self.cmd(format!("Copy {from} to {to}"));
+        let r = self.inner.copy_file(from, to, progress).await;
+        self.done(r, |_| "Copied".into())
+    }
+
+    fn copies_links(&self) -> bool {
+        self.inner.copies_links()
+    }
+
+    async fn copy_link(&self, from: &str, to: &str) -> Result<()> {
+        self.cmd(format!("Copy the link {from} to {to}"));
+        let r = self.inner.copy_link(from, to).await;
+        self.done(r, |_| "Copied".into())
+    }
+
     async fn access(&self, path: &str) -> Result<Option<Access>> {
         self.cmd(format!("Read the access list of {path}"));
         let r = self.inner.access(path).await;

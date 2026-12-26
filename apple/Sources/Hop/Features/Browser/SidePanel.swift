@@ -86,13 +86,13 @@ struct TransfersPanel: View {
 
 extension TransferDirection {
     var symbol: String {
-        switch self { case .upload: "arrow.up.circle"; case .download: "arrow.down.circle"; case .move: "arrow.right.circle" }
+        switch self { case .upload: "arrow.up.circle"; case .download: "arrow.down.circle"; case .move: "arrow.right.circle"; case .duplicate: "plus.circle" }
     }
     var verb: String {
-        switch self { case .upload: "Uploading"; case .download: "Downloading"; case .move: "Moving" }
+        switch self { case .upload: "Uploading"; case .download: "Downloading"; case .move: "Moving"; case .duplicate: "Duplicating" }
     }
     var past: String {
-        switch self { case .upload: "Uploaded"; case .download: "Downloaded"; case .move: "Moved" }
+        switch self { case .upload: "Uploaded"; case .download: "Downloaded"; case .move: "Moved"; case .duplicate: "Duplicated" }
     }
 }
 

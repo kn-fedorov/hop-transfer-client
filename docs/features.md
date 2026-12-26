@@ -32,6 +32,13 @@
   - plain FTP is allowed but flagged as unencrypted in the UI
 - Tabs, each with two panes (this Mac on the left, the server on the right):
   browse, sort, filter, show hidden files, new folder, rename, batch rename
+- Duplicate files and folders, on this Mac and on servers. Folders and files from 16 MB show in the
+  transfer list, where they can be stopped
+  - A folder's copy is called "site 2 (unfinished)" until all of it is there, and is deleted if it
+    fails or is stopped. S3 can't rename, so there it has its real name from the start
+  - On this Mac and S3 nothing travels: other servers send each file down and up again
+  - Links are copied as links on this Mac and over SFTP. FTP can't, so there Hop refuses a folder
+    with a link to a folder, if the server says that it is one
   (replace text, add text, number), delete (local deletes go to the Trash;
   server deletes ask first unless you turn that off)
 - A side panel with transfers in progress and recent ones, or details of the

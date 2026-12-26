@@ -291,7 +291,8 @@ impl Connection {
         on_runtime(async move { c.set_permissions(&entry, mode).await }).await
     }
 
-    /// Makes a copy next to the original, named like "index 2.html". Files only. Returns its path.
+    /// Makes a copy next to the original, named like "index 2.html". Returns its path.
+    /// For small files; `TransferQueue.duplicate` does folders and anything large.
     pub async fn duplicate(&self, entry: FileEntry) -> Result<String> {
         let c = self.commands.clone();
         on_runtime(async move { c.duplicate(&entry).await }).await
@@ -364,6 +365,12 @@ impl TransferQueue {
     /// opened or last uploaded, keeping its permissions. Asks first when it has changed since.
     pub fn upload_edited(&self, site: Site, secret: Option<String>, local_path: String, opened: FileEntry) -> u64 {
         self.service.upload_edited(site, secret, local_path, opened)
+    }
+
+    /// Makes a copy of a file or folder next to it, all or nothing: one that fails or is stopped
+    /// is deleted again. `TransferObserver.on_saved` tells what it is called.
+    pub fn duplicate(&self, site: Site, secret: Option<String>, entry: FileEntry) -> u64 {
+        self.service.duplicate(site, secret, entry)
     }
 
     /// Moves or renames `entry` to the path `to` on its server by copying it there, checking the

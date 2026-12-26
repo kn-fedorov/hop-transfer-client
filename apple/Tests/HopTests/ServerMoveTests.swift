@@ -74,6 +74,24 @@ struct ServerMoveTests {
         #expect(t.app.toasts.all.last?.detail == "“dir” is now “folder”")
     }
 
+    @Test func foldersAndLargeFilesAreDuplicatedInTheList() async throws {
+        let (t, _, pane, c) = try await opened()
+        var large = file("/home/b")
+        large.size = PaneModel.slowCopy
+        await pane.duplicate([file("/home/a"), file("/home/dir", dir: true), large, file("/home/dir/inside")])
+        #expect(t.queue.calls.filter { $0.hasPrefix("duplicate") } == ["duplicate /home/dir pw", "duplicate /home/b pw"])
+        #expect(c.calls.filter { $0.hasPrefix("duplicate") } == ["duplicate a"])
+        #expect(pane.pendingChanges == 0, "the tab can be closed")
+
+        t.app.transfers.apply(transfer(1, .running, .duplicate, name: "dir"))
+        t.app.transfers.saved(1, as: file("/home/dir 2", dir: true))
+        t.app.transfers.apply(transfer(1, .done, .duplicate, name: "dir"))
+        #expect(t.app.toasts.all.last?.detail == "“dir” to “dir 2”")
+        t.app.transfers.apply(transfer(2, .running, .duplicate, name: "b"))
+        t.app.transfers.apply(transfer(2, .cancelled, .duplicate, name: "b"))
+        #expect(t.app.toasts.all.last?.title == "Stopped duplicating “b”")
+    }
+
     /// Only the transfer list can ask whether to go on without an access list.
     @Test func lostAccessIsAskedAbout() async throws {
         let (t, _, pane, c) = try await opened()

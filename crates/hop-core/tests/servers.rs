@@ -21,7 +21,7 @@ use hop_core::domain::file::{FileEntry, FileSystem, Resume};
 use hop_core::domain::host_key::{HostKeyInfo, HostKeyVerifier};
 use hop_core::domain::site::{AuthMethod, Site, TransferProtocol};
 use hop_core::domain::ssh_key::{KeyKind, SshKeyStore};
-use hop_core::domain::transfer::ConflictAction;
+use hop_core::domain::transfer::{ConflictAction, TransferState};
 use hop_core::infrastructure::activity_log::MemoryLog;
 use hop_core::infrastructure::connector::ProtocolConnector;
 use hop_core::infrastructure::known_hosts::KnownHosts;
@@ -559,4 +559,78 @@ fn s3_copies_can_be_opened_by_the_same_people() {
     let public = "['AllUsers READ', 'me FULL_CONTROL']";
     assert_eq!(said.trim(), format!("moved/public {public}\nmoved/private ['me FULL_CONTROL']\nmoved/big ['AuthenticatedUsers READ', 'me FULL_CONTROL']\ntwo {public}\n['acl/moved/big', 'acl/moved/private', 'acl/moved/public', 'acl/two']"));
     assert!(w.access_lost.lock().unwrap().is_empty());
+}
+
+/// Folders and files are copied next to the original on every kind of server.
+#[test]
+#[ignore = "needs the test servers: scripts/test.sh servers"]
+fn duplicates_folders() {
+    let rt = tokio::runtime::Runtime::new().unwrap();
+    for s in sites() {
+        let (kind, d, dir) = (s.protocol, Hop::new(), tempfile::tempdir().unwrap());
+        let fs = rt.block_on(d.open(&s, PASSWORD)).unwrap();
+        let (src, back) = (dir.path().join("src"), dir.path().join("back"));
+        let root = under(&fs.home(), "copying");
+        let at = |p: &str| under(&root, p);
+        let w = Watcher::new(ConflictAction::Skip, false);
+        let q = queue(d.connector.clone(), w.clone(), 2);
+        rt.block_on(async {
+            for f in ["", "a dir", "a dir/sub", "a dir/empty"] {
+                fs.mkdir(at(f).trim_end_matches('/')).await.unwrap();
+            }
+            for (f, data) in [("a dir/one", "1"), ("a dir/ünï & côdé+%20.txt", "2"), ("a dir/sub/three", "3"), ("a dirty", "4")] {
+                put(&*fs, &src, data.as_bytes(), &at(f)).await.unwrap();
+            }
+        });
+        let names = |p: &str| rt.block_on(fs.list(p)).map(sorted).unwrap_or_default().into_iter().map(|e| e.0).collect::<Vec<_>>();
+        let entry = rt.block_on(fs.list(&root)).unwrap().into_iter().find(|e| e.name == "a dir").unwrap();
+        w.done(q.duplicate(s.clone(), Some(PASSWORD.into()), entry));
+        assert_eq!(names(&root), ["a dir", "a dir 2", "a dirty"], "{kind:?}");
+        assert_eq!(names(&at("a dir 2")), names(&at("a dir")), "{kind:?}");
+        assert_eq!(names(&at("a dir 2")).len(), 4, "{kind:?}");
+        assert_eq!(rt.block_on(get(&*fs, &at("a dir 2/sub/three"), &back)).unwrap(), b"3", "{kind:?}");
+        assert_eq!(rt.block_on(get(&*fs, &at("a dir 2/ünï & côdé+%20.txt"), &back)).unwrap(), b"2", "{kind:?}");
+        // A small file, without a transfer.
+        let c = hop_core::application::file_commands::FileCommands { fs: fs.clone(), disk: Arc::new(hop_core::infrastructure::local_disk::Disk) };
+        let small = rt.block_on(fs.list(&at("a dir"))).unwrap().into_iter().find(|e| e.name == "one").unwrap();
+        assert_eq!(rt.block_on(c.duplicate(&small)).unwrap(), at("a dir/one 2"), "{kind:?}");
+        assert_eq!(rt.block_on(get(&*fs, &at("a dir/one 2"), &back)).unwrap(), b"1", "{kind:?}");
+        rt.block_on(async {
+            fs.remove_recursive(&FileEntry { is_dir: true, ..FileEntry::new(&fs.home(), "copying") }).await.unwrap();
+            fs.close().await;
+        });
+    }
+}
+
+/// SFTP can copy a link as a link. This FTP server doesn't tell links from folders, so one that
+/// goes round never ends: that has to fail, and leave nothing.
+#[test]
+#[ignore = "needs the test servers: scripts/test.sh servers"]
+fn duplicates_links_or_says_no() {
+    let rt = tokio::runtime::Runtime::new().unwrap();
+    let (d, w) = (Hop::new(), Watcher::new(ConflictAction::Skip, false));
+    let q = queue(d.connector.clone(), w.clone(), 2);
+    for s in sites().into_iter().filter(|s| matches!(s.protocol, TransferProtocol::Sftp | TransferProtocol::Ftp)) {
+        let (home, name) = (servers().home.join(format!("{:?}", s.protocol).to_lowercase()), format!("links {:?}", s.protocol));
+        let root = home.join(&name);
+        std::fs::create_dir_all(&root).unwrap();
+        std::fs::write(root.join("file"), "x").unwrap();
+        std::os::unix::fs::symlink("file", root.join("to file")).unwrap();
+        std::os::unix::fs::symlink("..", root.join("round")).unwrap();
+        let fs = rt.block_on(d.open(&s, PASSWORD)).unwrap();
+        let entry = rt.block_on(fs.list(&fs.home())).unwrap().into_iter().find(|e| e.name == name).unwrap();
+        let end = w.end(q.duplicate(s.clone(), Some(PASSWORD.into()), entry));
+        let copy = home.join(format!("{name} 2"));
+        if s.protocol == TransferProtocol::Sftp {
+            assert_eq!(end.state, TransferState::Done);
+            assert_eq!(std::fs::read_link(copy.join("round")).unwrap().to_str(), Some(".."));
+            assert_eq!(std::fs::read_link(copy.join("to file")).unwrap().to_str(), Some("file"));
+            std::fs::remove_dir_all(&copy).unwrap();
+        } else {
+            assert!(matches!(end.state, TransferState::Failed { .. }));
+            assert!(!copy.exists() && !home.join(format!("{name} 2 (unfinished)")).exists());
+        }
+        std::fs::remove_dir_all(&root).unwrap();
+        rt.block_on(fs.close());
+    }
 }

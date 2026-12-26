@@ -9,6 +9,16 @@ pub fn keep_both_name(name: &str, taken: &dyn Fn(&str) -> bool) -> String {
     (2..).map(|n| format!("{stem} {n}{ext}")).find(|c| !taken(c)).unwrap()
 }
 
+/// The same for a folder, whose name has no ending: "v1.2 2".
+pub fn another_folder(name: &str, taken: &dyn Fn(&str) -> bool) -> String {
+    (2..).map(|n| format!("{name} {n}")).find(|c| !taken(c)).unwrap()
+}
+
+/// What a copy is called until all of it is there.
+pub fn unfinished(name: &str) -> String {
+    format!("{name} (unfinished)")
+}
+
 /// Glob match with `*` and `?`, case-sensitive, on a single name.
 fn glob(pattern: &str, name: &str) -> bool {
     let (p, n): (Vec<char>, Vec<char>) = (pattern.chars().collect(), name.chars().collect());
@@ -66,6 +76,7 @@ mod tests {
         let taken = |c: &str| c == "index 2.html";
         assert_eq!(keep_both_name("index.html", &taken), "index 3.html");
         assert_eq!(keep_both_name("Makefile", &|_| false), "Makefile 2");
+        assert_eq!(another_folder("v1.2", &|c| c == "v1.2 2"), "v1.2 3");
         assert_eq!(keep_both_name(".htaccess", &|_| false), ".htaccess 2");
     }
 }

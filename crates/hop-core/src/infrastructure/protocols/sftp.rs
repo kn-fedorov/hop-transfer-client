@@ -445,6 +445,14 @@ impl FileSystem for SftpFs {
         Ok(())
     }
 
+    fn copies_links(&self) -> bool { true }
+
+    async fn copy_link(&self, from: &str, to: &str) -> Result<()> {
+        let ctx = format!("Cannot copy the link {from}");
+        let target = self.sftp.readlink(from).await.map_err(|e| sftp_err(&ctx, e))?;
+        self.sftp.symlink(&target, to).await.map_err(|e| sftp_err(&ctx, e))
+    }
+
     async fn download(&self, p: &str, dest: &Path, resume: &mut Resume, progress: Progress<'_>) -> Result<()> {
         let ctx = format!("Cannot open {p}");
         let handle = self
