@@ -9,7 +9,8 @@ struct RealServerTests {
     /// The servers stop when their input closes.
     final class Servers {
         let ports: [String: UInt16]
-        private let process = Process(), input = Pipe(), dir: URL
+        let dir: URL
+        private let process = Process(), input = Pipe()
 
         init() throws {
             dir = FileManager.default.temporaryDirectory.appendingPathComponent("hop-real-\(UUID().uuidString)")
